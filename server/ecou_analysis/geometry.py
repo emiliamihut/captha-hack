@@ -2,6 +2,7 @@
 import numpy as np
 from .preprocessing import prepare, scale_of
 from .templates import ideal_shape
+from .prediction import prefix_outline
 
 
 def normalized(xy):
@@ -61,5 +62,6 @@ def shape_metrics(points, shape):
         'radial_cv': float(radius.std()/radius.mean()),
         'vertical_asymmetry': float(symmetry),
         'template_error': template_error(xy, shape),
+        'prediction': prefix_outline(raw[:, :2], shape),
         'circle_comparison': circle_comparison(xy) if shape == 'circle' else None,
     }

@@ -2,7 +2,7 @@
 import numpy as np
 
 
-def validate_points(points):
+def validate_points(points, *, allow_gaps=False):
     if not isinstance(points, (list, tuple, np.ndarray)) or not 8 <= len(points) <= 5000:
         raise ValueError('Expected 8–5000 points')
     try:
@@ -15,13 +15,17 @@ def validate_points(points):
         raise ValueError('Expected finite [x, y, t_ms]')
     if np.max(np.abs(a[:, :2])) > 1e6 or a[0, 2] < 0 or a[-1, 2] > 180000 or np.any(np.diff(a[:, 2]) < 0):
         raise ValueError('Coordinates or timestamps out of range')
-    intervals = np.diff(a[:, 2])
+    if not allow_gaps and np.any(large_gaps(np.diff(a[:, 2]))):
+        raise ValueError('Trace contains a large sampling gap')
+    return a.copy()
+
+
+def large_gaps(intervals):
     positive = intervals[intervals > 0]
     # Acquisition policy in milliseconds: tolerate ordinary event jitter,
     # refuse to bridge a long interruption relative to this device's cadence.
-    if len(positive) and positive.max() > max(250., 8 * np.median(positive)):
-        raise ValueError('Trace contains a large sampling gap')
-    return a.copy()
+    limit = max(250., 8 * np.median(positive)) if len(positive) else np.inf
+    return intervals > limit
 
 
 def resample_xy(xy, n=128):
@@ -43,6 +47,12 @@ def prepare(points, n=128):
 
 def scale_of(xy):
     return float(np.linalg.norm(np.ptp(xy, axis=0)))
+
+
+def recorded_length(raw):
+    """CSS pixels travelled along recorded segments, excluding sampling gaps."""
+    steps = np.linalg.norm(np.diff(raw[:, :2], axis=0), axis=1)
+    return float(steps[~large_gaps(np.diff(raw[:, 2]))].sum())
 
 
 def time_resample(raw):

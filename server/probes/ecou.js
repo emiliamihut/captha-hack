@@ -64,7 +64,7 @@ function readAttempt(raw) {
 export default {
   id: 'ecou',
   title: 'Ecou',
-  description: 'Desenezi aceeași formă de două ori, pe nevăzute. Contează cum diferă cele două încercări.',
+  description: 'Desenează forma o dată, apoi încearcă să reproduci din memorie primul desen cât mai fidel.',
   needsDevice: false,
   maxAttempts: 5,
   ttlMs: 3 * 60_000,
@@ -99,19 +99,23 @@ export default {
     } catch (error) {
       ctx.log(new Error('Motorul Ecou nu a putut analiza traseele.', { cause: error }));
     }
-    const pair = analysis?.metrics.pair;
-    const comparison = pair ? { meanPx: pair.start_mean_px, endPx: pair.start_end_px, similarity: pair.similarity_100 } : null;
+    const spatial = analysis?.metrics.spatial;
+    const comparison = spatial?.memory ?? null;
     await ctx.save({ ...record, comparison, analysis: analysis ?? null });
     return {
       preview: {
         comparison,
-        circles: analysis && record.challenge.shape === 'circle'
-          ? analysis.metrics.geometry.map((drawing) => drawing.circle_comparison)
-          : null,
+        ideals: spatial?.ideals,
+        speedVariability: spatial?.speed_variability,
+        samplingGap: analysis?.metrics.sampling_gap,
+        compatibility: analysis?.calibrated ? analysis.score : null,
+        alignedRmse: analysis?.metrics.pair?.aligned_rmse,
+        verdict: analysis?.verdict,
       },
       result: {
         verdict: analysis?.verdict ?? 'unclear',
-        details: analysis ? {} : { note: 'Traseele au fost salvate. Nu s-a putut calcula scorul pentru această pereche.' },
+        details: comparison ? { note: `Reproducere din memorie: ${comparison.score.toFixed(1)} / 100.` }
+          : { note: 'Traseele au fost salvate. Date insuficiente pentru compararea geometrică.' },
       },
     };
   },

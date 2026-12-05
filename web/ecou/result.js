@@ -4,10 +4,10 @@ const colors = ['#1555ae', '#b13b19'];
 const seconds = new Intl.NumberFormat('ro-RO', { style: 'unit', unit: 'second', maximumFractionDigits: 2 });
 const pixels = new Intl.NumberFormat('ro-RO', { maximumFractionDigits: 1 });
 
-function overlay(attempts) {
+function overlay(attempts, label = 'Cele două desene suprapuse, primul cu linie continuă și al doilea cu linie întreruptă.') {
   const canvas = el('canvas', {
     class: 'ecou-overlay', width: 960, height: 480, role: 'img',
-    'aria-label': 'Cele două desene suprapuse, primul cu linie continuă și al doilea cu linie întreruptă.',
+    'aria-label': label,
   });
   const points = attempts.flatMap((attempt) => attempt.points);
   const xs = points.map((point) => point.x);
@@ -51,23 +51,27 @@ export function drawingResult(attempts) {
   );
 }
 
-export function analysisResult(preview) {
+export function analysisResult(preview, attempts) {
   const panel = el('div', { class: 'ecou-result' }, el('h3', { text: 'Comparație' }));
-  if (!preview.comparison) return panel;
-  panel.append(
-    el('h3', { text: `Asemănare geometrică · ${pixels.format(preview.comparison.similarity)} / 100` }),
-    el('p', {}, 'Distanța medie dintre linii: ', el('strong', { text: `${pixels.format(preview.comparison.meanPx)} px` })),
-    el('p', { text: `La final, capetele sunt la ${pixels.format(preview.comparison.endPx)} px unul de altul după alinierea punctelor de pornire.` }),
-    el('p', { class: 'small muted', text: 'Suprapunem punctele de pornire și comparăm 128 de poziții, la distanțe egale de-a lungul fiecărei linii.' }),
-  );
-  if (preview.circles) {
-    panel.append(el('p', { text: 'Pentru fiecare desen, estimăm un cerc din primul sfert al liniei și măsurăm cât se abate restul traseului de la el.' }));
-    preview.circles.forEach((circle, i) => {
-      const description = circle
-        ? `abatere medie de ${pixels.format(circle.deviation_px)} px. Raza estimată la început: ${pixels.format(circle.initial_radius_px)} px. Din întregul desen: ${pixels.format(circle.final_radius_px)} px.`
-        : 'traseul nu definește suficient de clar un cerc.';
-      panel.append(el('p', {}, el('strong', { text: `Desenul ${i + 1} · ` }), description));
-    });
+  const pair = preview.comparison;
+  if (pair) {
+    panel.append(el('h3', { text: `Reproducere din memorie · ${pixels.format(pair.score)} / 100` }),
+      el('p', { text: `Distanță medie: ${pixels.format(pair.mean_px)} px. RMS: ${pixels.format(pair.rmse_px)} px. Maxim: ${pixels.format(pair.max_px)} px.` }),
+      el('p', { class: 'small muted', text: `Aliniem punctele de pornire. Abaterea RMS reprezintă ${pixels.format(100*pair.relative_rmse)}% din raza RMS comună (${pixels.format(pair.radius_px)} px).` }));
   }
+  if (preview.samplingGap) panel.append(el('p', { text: 'Captura are o întrerupere. Comparația folosește porțiunile înregistrate, în ordinea desenării.' }));
+  preview.ideals?.forEach((ideal, i) => {
+    if (!ideal) return;
+    const label = 'Albastru continuu: desenul tău. Portocaliu întrerupt: conturul matematic.';
+    const points = ideal.points.map(([x, y]) => ({ x, y }));
+    panel.append(el('h3', { text: `Desenul ${i+1} față de figura ideală · ${pixels.format(ideal.score)} / 100` }),
+      overlay([attempts[i], { points }], label), el('p', { class: 'small muted', text: label }),
+      el('p', { text: `Abatere RMS: ${pixels.format(ideal.rmse_px)} px. Distanța între început și sfârșit: ${pixels.format(ideal.closure_px)} px.` }));
+  });
+  const speed = preview.speedVariability;
+  panel.append(el('h3', { text: 'Mișcare' }),
+    el('p', { text: speed == null ? 'Date temporale insuficiente.' : `Diferență relativă între profilurile de viteză: ${pixels.format(speed)}%. Zero indică profiluri identice.` }),
+    el('p', { text: preview.compatibility == null ? 'Compatibilitate cu comportamentul uman: neconcludentă. Lipsește o referință suficientă.' :
+      `Compatibilitate cu referința: ${pixels.format(100*preview.compatibility)}%. Verdict: ${preview.verdict === 'human' ? 'pare om' : 'neconcludent'}.` }));
   return panel;
 }

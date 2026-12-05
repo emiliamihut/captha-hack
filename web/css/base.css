@@ -8,7 +8,7 @@
   --line: #cdd3dc;
   --text: #192333;
   --muted: #536176;
-  --gold: #91620d;
+  --gold: #3831ee;
   --gold-ink: #fff;
   --human: #196b44;
   --unclear: #405d8c;
@@ -230,7 +230,7 @@ a {
 }
 
 .btn.primary:hover {
-  background: #75500b;
+  background: #2923bd;
 }
 
 .btn:disabled {
@@ -393,7 +393,6 @@ code,
 }
 
 .ecou-page {
-  --gold: #3831ee;
   --muted: #555c70;
   display: grid;
   place-items: center;
@@ -420,7 +419,6 @@ code,
 .ecou-widget .card { padding: 0; border: 0; }
 .ecou-widget #outcome { border-top: 1px solid var(--line); padding-top: 18px; border-radius: 0; }
 .ecou-widget .ecou-result { width: 100%; }
-.ecou-widget .btn.primary:hover { background: #2923bd; }
 .ecou-widget .board, .ecou-widget .ecou-overlay {
   border: 0;
   border-radius: 17px;
