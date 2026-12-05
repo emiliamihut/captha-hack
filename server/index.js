@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { createApp } from './app.js';
 import { DEV_SITE_SECRET, lanAddresses } from './config.js';
 
@@ -11,6 +12,8 @@ server.listen(config.port, config.host, () => {
   // Doar dispozitivele inscrise primesc cifrele. Cheia de inscriere apare numai aici, in terminal.
   console.log(`  dispozitive înscrise: ${enrollment.count()}`);
   console.log('  trackpad:             npm run trackpad (pe acest calculator se înscrie singur)');
+  const built = existsSync(config.helperAppFile);
+  console.log(`  aplicația helper:     ${built ? 'pagina o dă la descărcare' : 'npm run app o construiește, apoi pagina o dă la descărcare'}`);
   // cheia venita din mediu nu se scrie in terminal: jurnalele pot ajunge la altii
   const shownKey = process.env.DEVICE_KEY ? '<DEVICE_KEY>' : config.deviceKey;
   console.log(`  telefon, o dată:      <adresa https a serviciului>/device/#key=${shownKey}`);

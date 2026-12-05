@@ -12,6 +12,7 @@
     "dev": "node scripts/dev-with-brightness.js",
     "site": "node demo-site/server.js",
     "trackpad": "node helpers/trackpad/trackpad.js",
+    "app": "node helpers/trackpad/app/build.js",
     "brightness": "node helpers/brightness/brightness.js",
     "test": "node --test \"test/**/*.test.js\"",
     "dev:server": "node --watch server/index.js"

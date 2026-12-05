@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { Router } from 'express';
 import { lanAddresses } from './config.js';
 import { HttpError } from './errors.js';
@@ -68,7 +69,10 @@ export function createRoutes({ config, probes, sessions, devices, runner, tokens
 
   router.get('/info', (request, response) => {
     const port = request.socket.localPort;
-    response.json({ lanUrls: lanAddresses().map((address) => `http://${address}:${port}`) });
+    response.json({
+      lanUrls: lanAddresses().map((address) => `http://${address}:${port}`),
+      helperApp: existsSync(config.helperAppFile), // pagina arata descarcarea doar daca are ce da
+    });
   });
 
   // QR doar pentru pagina de dispozitiv a acestui server, eventual cu tokenul de legare,
