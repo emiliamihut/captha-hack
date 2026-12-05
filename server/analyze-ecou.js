@@ -1,10 +1,17 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const isWindows = process.platform === 'win32';
+const systemPython = isWindows ? 'python' : 'python3';
+const localPython = fileURLToPath(new URL(
+  isWindows ? './ecou_analysis/.venv/Scripts/python.exe' : './ecou_analysis/.venv/bin/python',
+  import.meta.url,
+));
 
 export function analyzeEcou(record) {
-  const python = process.env.ECOU_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const python = process.env.ECOU_PYTHON || (existsSync(localPython) ? localPython : systemPython);
   const args = ['-m', 'server.ecou_analysis'];
   if (process.env.ECOU_REFERENCE) args.push('--reference', process.env.ECOU_REFERENCE);
 
