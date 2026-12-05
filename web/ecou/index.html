@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ecou · Ești uman?</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/css/base.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="dot" aria-hidden="true"></span>Ești uman?</a>
+    <a class="back" href="/">← Toate probele</a>
+  </header>
+
+  <main class="page narrow">
+    <section class="hero">
+      <h1 id="probe-title">Ecou</h1>
+      <p id="probe-description" class="lead"></p>
+    </section>
+
+    <p id="error" class="notice error" role="alert" hidden></p>
+    <section id="stage" class="card stage"></section>
+    <section id="outcome" class="card" aria-live="polite" hidden></section>
+  </main>
+
+  <script type="module" src="./ecou.js"></script>
+</body>
+</html>

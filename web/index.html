@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ești uman?</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/css/base.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="dot" aria-hidden="true"></span>Ești uman?</a>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <h1>Dovedește că ești om.</h1>
+      <p class="lead">Două probe scurte. Fără litere strâmbe și fără poze cu semafoare.</p>
+    </section>
+
+    <p id="origin" class="notice" hidden></p>
+    <p id="error" class="notice error" role="alert" hidden></p>
+
+    <section class="section" aria-labelledby="probes-title">
+      <h2 id="probes-title">Probe</h2>
+      <div id="probes" class="grid"></div>
+    </section>
+
+    <section id="device" class="section" aria-labelledby="device-title" hidden>
+      <h2 id="device-title">Dispozitiv</h2>
+      <div id="device-body" class="card"></div>
+    </section>
+
+    <section class="section" aria-labelledby="verdict-title">
+      <h2 id="verdict-title">Verdict</h2>
+      <div id="verdict" class="card" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <script type="module" src="/js/hub.js"></script>
+</body>
+</html>
