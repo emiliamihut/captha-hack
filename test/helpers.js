@@ -1,9 +1,12 @@
-import { randomBytes } from 'node:crypto';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { io as connect } from 'socket.io-client';
 import { createApp } from '../server/app.js';
+import { SEALED_EVENTS, VERSION, answerChallenge, generateDeviceKey, publicKeyOf } from '../shared/device-channel.js';
+import { playMs } from '../shared/haptic.js';
 
 /** Pornește serviciul pe un port liber, cu date într-un folder temporar. */
 export async function boot(t, overrides = {}) {
@@ -34,13 +37,49 @@ export async function boot(t, overrides = {}) {
     return client;
   }
 
-  /** Conectează un dispozitiv și așteaptă prima lui stare (cu codul de legare). */
-  async function device(auth = {}) {
-    const client = socket({ role: 'device', token: randomBytes(24).toString('hex'), name: 'Telefon de test', ...auth });
-    const states = inbox(client, 'device:state');
-    const messages = inbox(client, 'probe');
-    const first = await states.next();
-    return { socket: client, states, messages, code: first.code };
+  /**
+   * Conectează un dispozitiv și așteaptă prima lui stare (cu codul de legare).
+   * Implicit se declara si pregatit, ca un telefon pe care omul a atins "Pregateste vibratiile".
+   *   keys        aceeasi pereche de chei = acelasi dispozitiv la reconectare
+   *   enrollKey   cheia de inscriere; implicit cea a serverului (null = fara inscriere)
+   * `states` si `messages` dau starile si mesajele probelor deja decriptate;
+   * `stateFrames` si `frames` le dau asa cum au venit pe fir.
+   * Daca serverul refuza dispozitivul, promisiunea e respinsa cu codul refuzului.
+   */
+  async function device(auth = {}, { ready = true, keys, enrollKey = app.config.deviceKey } = {}) {
+    const pair = keys ?? (await generateDeviceKey());
+    const client = socket({ role: 'device', v: VERSION, publicKey: await publicKeyOf(pair), name: 'Telefon de test', ...auth });
+    const opened = new EventEmitter();
+    let channel = null;
+    client.on('device:challenge', async (challenge, ack) => {
+      channel = await answerChallenge(pair, challenge, enrollKey);
+      ack(channel.reply);
+    });
+    for (const event of SEALED_EVENTS) {
+      client.on(event, async (frame) => opened.emit(event, await channel.open(event, frame)));
+    }
+    const states = inbox(opened, 'device:state');
+    const messages = inbox(opened, 'probe');
+    const frames = inbox(client, 'probe');
+    const stateFrames = inbox(client, 'device:state');
+    const first = await Promise.race([
+      states.next(),
+      new Promise((resolve, reject) => {
+        client.on('device:refused', ({ error }) => reject(new Error(error)));
+        client.on('connect_error', (error) => reject(error));
+      }),
+    ]);
+    if (ready) await client.timeout(1000).emitWithAck('device:ready', {});
+    return {
+      socket: client,
+      states,
+      messages,
+      frames,
+      stateFrames,
+      code: first.code,
+      keys: pair,
+      open: (frame, event = 'probe') => channel.open(event, frame),
+    };
   }
 
   async function session(body) {
@@ -48,7 +87,7 @@ export async function boot(t, overrides = {}) {
     return created.body;
   }
 
-  return { url, dataDir, config: app.config, api, socket, device, session };
+  return { url, dataDir, config: app.config, enrollment: app.enrollment, api, socket, device, session };
 }
 
 /** Strânge evenimentele unui socket, ca testul să le poată aștepta pe rând. */
@@ -76,6 +115,32 @@ export function inbox(socket, event) {
 }
 
 export const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Cate pulsuri are un tipar de vibratii, adica cifra pe care o simte omul. */
+export function pulses(pattern) {
+  return pattern.filter((ms, index) => index % 2 === 0 && ms > 0).length;
+}
+
+/**
+ * Trece proba haptica ca un om: la fiecare cifra lasa vibratia sa se termine, apoi raspunde.
+ * Timpul trece pe ceasul fals `clock` (dat la boot ca `now: () => clock.time`).
+ * `answer(digit, step)` poate schimba raspunsul; implicit e cifra corecta.
+ */
+export async function passHaptic(app, sid, device, clock, answer = (digit) => digit) {
+  const started = await app.api('POST', `/sessions/${sid}/probes/haptic/start`);
+  if (started.status !== 200) throw new Error(`Proba nu a pornit: ${started.body.error}`);
+  for (;;) {
+    const { type, payload } = await device.messages.next();
+    if (type !== 'play') throw new Error(`Așteptam „play”, a venit „${type}”.`);
+    const digit = pulses(payload.pattern);
+    clock.time += playMs(digit) + 400;
+    const reply = await app.api('POST', `/sessions/${sid}/probes/haptic/submit`, { digit: answer(digit, payload.step) });
+    if (reply.body.done) {
+      assert.equal((await device.messages.next()).type, 'end');
+      return reply.body;
+    }
+  }
+}
 
 /** Un traseu valid pentru Ecou: un cerc din `count` puncte. */
 export function circle(count = 32, radius = 100) {

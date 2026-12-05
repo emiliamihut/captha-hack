@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createSite } from '../demo-site/server.js';
-import { boot, circle } from './helpers.js';
+import { boot, circle, passHaptic } from './helpers.js';
 
 /** Pornește site-ul de test legat de un serviciu de verificare pornit de `boot`. */
 async function bootSite(t, options) {
@@ -23,18 +23,17 @@ async function bootSite(t, options) {
 }
 
 /** O sesiune care a trecut proba haptică, deci are verdictul „human”. */
-async function humanToken(app) {
+async function humanToken(app, clock) {
   const { id } = await app.session();
   const device = await app.device();
   await app.api('POST', `/sessions/${id}/device`, { code: device.code });
-  await app.api('POST', `/sessions/${id}/probes/haptic/start`);
-  const { digits } = (await device.messages.next()).payload;
-  await app.api('POST', `/sessions/${id}/probes/haptic/submit`, { digits });
+  await passHaptic(app, id, device, clock);
   return (await app.api('POST', `/sessions/${id}/token`)).body.token;
 }
 
 test('site-ul publică doar cu un token „human”, o singură dată', async (t) => {
-  const app = await boot(t, { siteSecret: 'secret-de-test' });
+  const clock = { time: Date.now() }; // proba haptica cere timp: il dam pe un ceas fals
+  const app = await boot(t, { siteSecret: 'secret-de-test', now: () => clock.time });
   const site = await bootSite(t, { verifyUrl: app.url, secret: 'secret-de-test' });
   const message = { name: 'Ana', text: 'Salut din test.' };
 
@@ -45,7 +44,7 @@ test('site-ul publică doar cu un token „human”, o singură dată', async (t
   assert.equal(invented.status, 403);
   assert.equal(invented.body.error, 'bad_token');
 
-  const token = await humanToken(app);
+  const token = await humanToken(app, clock);
   const published = await site.post({ ...message, token });
   assert.equal(published.status, 201);
   assert.equal(published.body.messages[0].text, 'Salut din test.');
@@ -74,8 +73,9 @@ test('site-ul refuză un verdict care nu e „human”', async (t) => {
 });
 
 test('site-ul nu publică dacă secretul lui e greșit sau serviciul nu răspunde', async (t) => {
-  const app = await boot(t, { siteSecret: 'cel-bun' });
-  const token = await humanToken(app);
+  const clock = { time: Date.now() };
+  const app = await boot(t, { siteSecret: 'cel-bun', now: () => clock.time });
+  const token = await humanToken(app, clock);
 
   const wrongSecret = await bootSite(t, { verifyUrl: app.url, secret: 'cel-gresit' });
   const refused = await wrongSecret.post({ name: 'Ana', text: 'Salut.', token });

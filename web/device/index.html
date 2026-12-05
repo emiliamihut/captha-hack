@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dispozitiv · Ești uman?</title>
+  <title>Vibrații · Ești uman?</title>
   <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/css/base.css">
 </head>
@@ -15,16 +15,20 @@
 
   <main class="page narrow">
     <p id="error" class="notice error" role="alert" hidden></p>
+    <p id="unsupported" class="notice" hidden>Telefonul acesta nu poate vibra din browser: pe iPhone, niciun browser (Safari, Chrome) nu are voie. Pentru proba haptică folosește un telefon Android cu Chrome sau helperul de trackpad de pe Mac.</p>
+
+    <p id="desktop" class="notice" hidden>Pagina asta e pentru telefon. Pe calculator, browserul nu poate vibra trackpadul: pe MacBook pornește helperul în terminal, cu <code>npm run trackpad</code>.</p>
 
     <section id="unpaired" class="card" hidden>
-      <h2>Codul acestui dispozitiv</h2>
+      <h2>Telefonul pentru proba haptică</h2>
+      <p>Aici simți cifrele probei, prin vibrații. Ca să-l legi, scanează codul QR din pagina de pe calculator.</p>
+      <p class="muted small">Sau tastează acolo, la „Dispozitiv”, codul acesta:</p>
       <p id="code" class="device-code" aria-live="polite"></p>
-      <p class="muted">Tastează-l în pagina de verificare, la „Dispozitiv”.</p>
     </section>
 
     <section id="paired" class="card" hidden>
-      <h2>Dispozitiv legat</h2>
-      <p>Ține-l în mână. Codul probei ajunge aici, nu pe ecranul calculatorului.</p>
+      <h2>Proba haptică</h2>
+      <div id="haptic" class="stack" aria-live="polite"></div>
       <button id="release" class="btn" type="button">Eliberează dispozitivul</button>
     </section>
 

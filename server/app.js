@@ -3,6 +3,7 @@ import express from 'express';
 import { Server } from 'socket.io';
 import { loadConfig } from './config.js';
 import { createDevices } from './devices.js';
+import { createEnrollment } from './enrollment.js';
 import { HttpError } from './errors.js';
 import { probes as defaultProbes } from './probes/index.js';
 import { createRoutes } from './routes.js';
@@ -25,7 +26,9 @@ export function createApp(overrides = {}) {
   const io = new Server(server, { maxHttpBufferSize: 64 * 1024 });
 
   const sessions = createSessions(config);
-  const devices = createDevices({ io, sessions, config });
+  const enrollment = createEnrollment(config);
+  config.deviceKey = enrollment.key; // cea din mediu sau cea facuta acum
+  const devices = createDevices({ io, sessions, enrollment, config });
   const store = createStore(config.dataDir);
   const tokens = createTokens(config);
   const runner = createRunner({ probes, devices, store, config });
@@ -68,5 +71,5 @@ export function createApp(overrides = {}) {
     });
   }
 
-  return { app, server, io, config, close };
+  return { app, server, io, config, enrollment, close };
 }

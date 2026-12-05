@@ -44,14 +44,20 @@ export function loadConfig(overrides = {}) {
     sessionsPerMinute: positive('SESSIONS_PER_MINUTE', 300), // pe adresă IP
     maxSessions: 5000,
     maxPairTries: 10, // coduri de dispozitiv încercate într-o sesiune
+    pairsPerMinute: 30, // coduri de dispozitiv incercate de pe o adresa IP
 
     // Site-urile care folosesc verificarea.
     siteSecret: process.env.SITE_SECRET ?? DEV_SITE_SECRET,
     tokenTtlMs: 2 * 60_000,
     returnOrigins: list('RETURN_ORIGINS') ?? hosts.map((host) => `http://${host}:${DEMO_SITE_PORT}`),
 
-    // Dacă e setată, doar dispozitivele care o știu se pot conecta.
+    // Cheia de inscriere a dispozitivelor. Goala: serverul isi face una in data/device-key.
     deviceKey: process.env.DEVICE_KEY ?? '',
+    // Frana la ghicit, pe dispozitiv: atatea porniri de proba fara "human" sunt libere,
+    // apoi fiecare asteapta de doua ori mai mult decat cea dinainte, pana la maxim.
+    deviceFreeRuns: positive('DEVICE_FREE_RUNS', 5),
+    deviceCooldownMs: 30_000,
+    deviceCooldownMaxMs: 60 * 60_000,
 
     now: Date.now,
     log: console.error,
