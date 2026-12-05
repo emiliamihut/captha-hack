@@ -4,7 +4,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { release } from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { MAX_DIGIT, PLAYBACK_ACK_MS } from '../../shared/brightness.js';
 import { makeSchedule } from './schedule.js';
 
 // A static command, encoded only for reliable quoting across Windows/WSL.
@@ -12,8 +15,8 @@ import { makeSchedule } from './schedule.js';
 const WINDOWS = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-try {
-  $job = [Console]::ReadLine() | ConvertFrom-Json
+function Invoke-Job($job) {
+  $clock = [Diagnostics.Stopwatch]::StartNew()
   $b = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Where-Object Active | Select-Object -First 1
   if (-not $b) { throw 'No active WMI backlight' }
   $m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | Where-Object { $_.Active -and $_.InstanceName -eq $b.InstanceName } | Select-Object -First 1
@@ -24,11 +27,9 @@ try {
   if ($levels.Count -eq 0) { throw 'No moderate brightness step supported' }
   $dim = [int]$levels[0]
   function Set-Level([int]$level) {
-    $r = Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness -Arguments @{Timeout=[uint32]1;Brightness=[byte]$level}
+    $r = Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness -Arguments @{Timeout=[uint32]0;Brightness=[byte]$level}
 
     if ($null -eq $r.ReturnValue -or $r.ReturnValue -ne 0) {
-      Start-Sleep -Milliseconds 1200
-
       $current = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness |
         Where-Object { $_.InstanceName -eq $b.InstanceName } |
         Select-Object -First 1
@@ -40,9 +41,9 @@ try {
       throw ('WMI brightness write failed. ReturnValue=' + $r.ReturnValue)
     }
   }
-  if ($job.op -eq 'check') { [Console]::WriteLine('ok'); exit 0 }
+  if ($job.op -eq 'check') { return }
   $digit = [int]$job.digit
-  if ($job.op -ne 'play' -or $digit -lt 1 -or $digit -gt 5) { throw 'Invalid request' }
+  if ($job.op -ne 'play' -or $digit -lt 1 -or $digit -gt ${MAX_DIGIT}) { throw 'Invalid request' }
   $script:lastLevel = $base
   function Set-LevelIfChanged([int]$level) {
     if ($script:lastLevel -eq $level) { return }
@@ -52,16 +53,17 @@ try {
   }
   function Check-Cancel {
     if (Test-Path -LiteralPath $job.cancelPath) { throw 'Cancelled' }
+    if ($clock.ElapsedMilliseconds -ge ${PLAYBACK_ACK_MS}) { throw 'Brightness playback timed out' }
   }
   function Wait-Cancellable([int]$ms) {
-    $watch = [Diagnostics.Stopwatch]::StartNew()
-    while ($watch.ElapsedMilliseconds -lt $ms) {
+    $until = $clock.ElapsedMilliseconds + $ms
+    while ($clock.ElapsedMilliseconds -lt $until) {
       Check-Cancel
-      Start-Sleep -Milliseconds 75
+      $remaining = $until - $clock.ElapsedMilliseconds
+      if ($remaining -gt 0) { Start-Sleep -Milliseconds ([Math]::Min([long]30, $remaining)) }
     }
     Check-Cancel
   }
-  $clock = [Diagnostics.Stopwatch]::StartNew()
   $nextAllowed = 0
   try {
     foreach ($slot in $job.schedule.slots) {
@@ -77,35 +79,63 @@ try {
     }
     Wait-Cancellable ([Math]::Max(0, [int]$job.schedule.end - $clock.ElapsedMilliseconds))
   } finally { Set-LevelIfChanged $base }
-  [Console]::WriteLine('ok')
-} catch { [Console]::Error.WriteLine('Hardware brightness unavailable: ' + $_.Exception.Message); exit 1 }
+}
+while ($null -ne ($line = [Console]::ReadLine())) {
+  try {
+    Invoke-Job ($line | ConvertFrom-Json)
+    [Console]::WriteLine('ok')
+  } catch {
+    [Console]::WriteLine('error: ' + ($_.Exception.Message -replace '[\r\n]+', ' '))
+  }
+}
 `;
 
-async function windowsJob(job, signal) {
-  signal?.throwIfAborted();
-  // Shared marker contains no digit, only a cancellation request. WSL translates its path.
-  const dir = mkdtempSync(path.join(process.platform === 'win32' ? tmpdir() : process.cwd(), '.brightness-cancel-'));
-  const marker = path.join(dir, 'stop');
-  const cancel = () => { try { writeFileSync(marker, ''); } catch (e) { console.error('Cannot signal brightness cancellation:', e.message); } };
-  try {
-    job.cancelPath = process.platform === 'win32' ? marker : execFileSync('wslpath', ['-w', marker], { encoding: 'utf8' }).trim();
-    signal?.addEventListener('abort', cancel, { once: true });
-    if (signal?.aborted) cancel();
-    await new Promise((resolve, reject) => {
-      const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(WINDOWS, 'utf16le').toString('base64')], { stdio: ['pipe', 'pipe', 'pipe'] });
-      let output = '', error = '';
-      child.stdout.on('data', v => { output += v; });
-      child.stderr.on('data', v => { error += v; });
-      child.on('error', reject);
-      child.stdin.on('error', () => {});
-      child.on('close', code => code === 0 && output.trim() === 'ok' ? resolve() : reject(new Error(error.trim() || 'Windows WMI brightness failed')));
-      child.stdin.end(JSON.stringify(job) + '\n');
+function windowsHardware() {
+  let worker;
+
+  function getWorker() {
+    if (worker) return worker;
+    // Warm up PowerShell at helper startup, outside the observation window.
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(WINDOWS, 'utf16le').toString('base64')], {
+      stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
     });
-    signal?.throwIfAborted();
-  } finally {
-    signal?.removeEventListener('abort', cancel);
-    rmSync(dir, { recursive: true, force: true });
+    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    const current = { child, replies: lines[Symbol.asyncIterator](), error: '' };
+    child.stderr.on('data', value => { current.error = (current.error + value).slice(-2000); });
+    child.on('error', error => { current.error = error.message; lines.close(); });
+    child.stdin.on('error', error => { current.error ||= error.message; lines.close(); });
+    child.on('close', () => { if (worker === current) worker = undefined; });
+    worker = current;
+    return current;
   }
+
+  async function windowsJob(job, signal) {
+    signal?.throwIfAborted();
+    // Shared marker contains no digit, only a cancellation request. WSL translates its path.
+    const dir = mkdtempSync(path.join(process.platform === 'win32' ? tmpdir() : process.cwd(), '.brightness-cancel-'));
+    const marker = path.join(dir, 'stop');
+    const cancel = () => { try { writeFileSync(marker, ''); } catch (e) { console.error('Cannot signal brightness cancellation:', e.message); } };
+    try {
+      job.cancelPath = process.platform === 'win32' ? marker : execFileSync('wslpath', ['-w', marker], { encoding: 'utf8' }).trim();
+      signal?.addEventListener('abort', cancel, { once: true });
+      signal?.throwIfAborted();
+      const current = getWorker();
+      const reply = current.replies.next();
+      current.child.stdin.write(JSON.stringify(job) + '\n');
+      const { value } = await reply;
+      signal?.throwIfAborted();
+      if (value !== 'ok') throw new Error(value || current.error.trim() || 'Windows WMI brightness failed');
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  return {
+    name: 'Windows WMI',
+    check: () => windowsJob({ op: 'check' }),
+    play: (digit, signal) => windowsJob({ op: 'play', digit, schedule: makeSchedule(digit) }, signal),
+  };
 }
 
 function linuxBacklight() {
@@ -124,16 +154,44 @@ function linuxBacklight() {
   return { base, dim, set: (value) => writeFileSync(file, String(value)) };
 }
 
-export function hardware() {
-  const isWindows = process.platform === 'win32' || (process.platform === 'linux' && /microsoft|wsl/i.test(release()));
-  if (isWindows) return { name: 'Windows WMI', check: () => windowsJob({ op: 'check' }), play: (digit, signal) => windowsJob({ op: 'play', digit, schedule: makeSchedule(digit) }, signal) };
-  if (process.platform !== 'linux') throw new Error('Brightness helper supports Windows/WSL or Linux only');
+function macBacklight() {
+  let executable;
+  function run(input) {
+    if (!executable) {
+      const source = fileURLToPath(new URL('./macos-backlight.c', import.meta.url));
+      const dir = mkdtempSync(path.join(tmpdir(), 'ecou-macos-backlight-'));
+      const binary = path.join(dir, 'backlight');
+      try {
+        execFileSync('/usr/bin/xcrun', ['clang', source, '-framework', 'CoreGraphics', '-o', binary], {
+          encoding: 'utf8', stdio: 'pipe', timeout: 30_000,
+        });
+      } catch (error) {
+        rmSync(dir, { recursive: true, force: true });
+        throw new Error(`Helperul macOS necesită Xcode Command Line Tools. ${error.stderr?.trim() || error.message}`);
+      }
+      executable = binary;
+      process.once('exit', () => rmSync(dir, { recursive: true, force: true }));
+    }
+    try {
+      return execFileSync(executable, { input, encoding: 'utf8', stdio: 'pipe', timeout: 1500 }).trim();
+    } catch (error) {
+      throw new Error(error.stderr?.trim() || error.message);
+    }
+  }
+  return () => {
+    const base = Number(run('read\n'));
+    if (!(base >= 0.4 && base <= 1)) throw new Error('Setează luminozitatea ecranului integrat la cel puțin 40%.');
+    return { base, dim: base / 2, set: (level) => run(`write ${level}\n`) };
+  };
+}
+
+function scheduledHardware(name, readBacklight) {
   return {
-    name: 'Linux backlight',
-    check: async () => { linuxBacklight(); },
+    name,
+    check: async () => { readBacklight(); },
     async play(digit, signal) {
       signal?.throwIfAborted();
-      const { base, dim, set } = linuxBacklight();
+      const { base, dim, set } = readBacklight();
       const schedule = makeSchedule(digit);
       const started = performance.now();
       const waitUntil = target => sleep(Math.max(0, target - (performance.now() - started)), undefined, { signal });
@@ -143,6 +201,7 @@ export function hardware() {
           await waitUntil(Math.max(slot.start, nextAllowed));
           signal?.throwIfAborted();
           if (slot.active) {
+            if (performance.now() - started + slot.duration >= PLAYBACK_ACK_MS) throw new Error('Secvența de luminozitate a depășit timpul alocat.');
             set(dim);
             await sleep(slot.duration, undefined, { signal });
             set(base);
@@ -153,4 +212,12 @@ export function hardware() {
       } finally { set(base); }
     },
   };
+}
+
+export function hardware() {
+  const isWindows = process.platform === 'win32' || (process.platform === 'linux' && /microsoft|wsl/i.test(release()));
+  if (isWindows) return windowsHardware();
+  if (process.platform === 'darwin') return scheduledHardware('macOS', macBacklight());
+  if (process.platform === 'linux') return scheduledHardware('Linux backlight', linuxBacklight);
+  throw new Error('Helperul de luminozitate este disponibil pe macOS, Windows/WSL și Linux.');
 }

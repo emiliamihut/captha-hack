@@ -1,5 +1,6 @@
 import { openProbe } from '/js/probe.js';
 import { el } from '/js/ui.js';
+import { MAX_DIGIT, OBSERVE_MS } from '/shared/brightness.js';
 
 const probe = await openProbe('brightness');
 const panel = document.querySelector('#device-panel');
@@ -45,7 +46,7 @@ function startScreen(label = 'Pornește verificarea') {
   const start = el('button', { type: 'button', class: 'btn primary', text: label, onclick: begin });
   probe.stage.replaceChildren(
     el('p', { class: 'prompt', text: 'Numără scăderile de luminozitate ale ecranului.' }),
-    el('p', { class: 'muted', text: 'Apasă Pornește verificarea când ești pregătit. Numără scăderile lente urmate de revenire (între 1 și 5). Alege numărul la final. Luminozitatea revine la nivelul inițial.' }),
+    el('p', { class: 'muted', text: `Numără scăderile de luminozitate, între 1 și ${MAX_DIGIT}. După ${OBSERVE_MS / 1000} secunde poți alege răspunsul.` }),
     el('p', { class: 'notice', text: 'Dacă ești sensibil(ă) la schimbări de lumină sau ai epilepsie fotosensibilă, alege Ecou. Poți opri secvența și prin schimbarea tabului. Poți renunța în orice moment. Setează luminozitatea la cel puțin 40%.' }),
     start,
   );
@@ -60,8 +61,9 @@ async function begin() {
     showStep(challenge);
   }
   catch (error) {
-    if (['device_required', 'device_cannot_brightness', 'device_not_ready'].includes(error.code)) probe.showError(new Error('Helperul local nu este conectat. Porneste npm run dev si verifica terminalul.'));
-    else probe.showError(error);
+    if (['brightness_local_unavailable', 'device_required', 'device_cannot_brightness', 'device_not_ready'].includes(error.code)) {
+      probe.showError(new Error('Helperul de luminozitate nu este conectat. Pornește aplicația cu npm run dev pe calculatorul pe care desfășori proba, apoi verifică mesajele din terminal.'));
+    } else probe.showError(error);
   }
   finally { starting = false; }
 }

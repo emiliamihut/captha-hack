@@ -10,8 +10,17 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { hardware } from './hardware.js';
 
 const args = process.argv.slice(2);
-const hw = hardware();
-try { await hw.check(); } catch (error) {
+let socket, activeRun;
+let busy = false, stopping = false;
+function abortPlayback() { activeRun?.controller.abort(); }
+function stop() { stopping = true; abortPlayback(); socket?.close(); if (!busy) process.exit(0); }
+if (process.send) {
+  process.on('message', message => { if (message === 'stop') stop(); });
+  process.once('disconnect', stop);
+}
+
+let hw;
+try { hw = hardware(); await hw.check(); } catch (error) {
   console.error('Nu pot accesa luminozitatea fizică. Verifică ecranul intern, luminozitatea >=40% și permisiunile.');
   console.error(error.message); process.exit(1);
 }
@@ -45,15 +54,12 @@ const publicKey = await publicKeyOf(keys);
 const enrollmentFile = path.join(process.env.DATA_DIR ?? path.join(root, 'data'), 'device-key');
 const enrollment = process.env.DEVICE_KEY ?? (['localhost','127.0.0.1'].includes(url.hostname) && existsSync(enrollmentFile) ? readFileSync(enrollmentFile, 'utf8').trim() : undefined);
 console.log(`Helper de luminozitate fizică (${hw.name}). Rulează doar cu acordul utilizatorului. Ctrl+C oprește după revenirea la luminozitatea inițială.`);
-const socket = io(url.origin, { auth: { role: 'device', v: VERSION, publicKey, name: `Brightness (${hw.name})`, haptics: false, brightness: true, ...(['localhost', '127.0.0.1'].includes(url.hostname) && process.env.BRIGHTNESS_LOCAL_TOKEN ? { localToken: process.env.BRIGHTNESS_LOCAL_TOKEN } : {}) } });
-let channel, busy = false, stopping = false, epoch = 0;
-let activeRun;
-function abortPlayback() { activeRun?.controller.abort(); }
+socket = io(url.origin, { auth: { role: 'device', v: VERSION, publicKey, name: `Brightness (${hw.name})`, haptics: false, brightness: true, ...(['localhost', '127.0.0.1'].includes(url.hostname) && process.env.BRIGHTNESS_LOCAL_TOKEN ? { localToken: process.env.BRIGHTNESS_LOCAL_TOKEN } : {}) } });
+let channel, epoch = 0;
 function renew(run) {
   clearTimeout(run.timer);
   run.timer = setTimeout(() => run.controller.abort(), PAGE_LEASE_MS);
 }
-function stop() { stopping = true; abortPlayback(); socket.close(); if (!busy) process.exit(0); }
 process.on('SIGINT', stop); process.on('SIGTERM', stop);
 socket.on('disconnect', (reason) => { channel = null; epoch++; abortPlayback(); if (!stopping) { console.log('Deconectat.'); if (reason === 'io server disconnect') stop(); } });
 socket.on('connect_error', (error) => console.error(`Conectare: ${error.message}`));
@@ -100,9 +106,11 @@ for (const event of SEALED_EVENTS) socket.on(event, async (frame) => {
   renew(run);
   let ok = false;
   const started = performance.now();
+  const deadline = setTimeout(() => run.controller.abort(), PLAYBACK_ACK_MS);
   try { await hw.play(digit, run.controller.signal); ok = !run.controller.signal.aborted; }
   catch (error) { if (!run.controller.signal.aborted) console.error('Redarea hardware a eșuat:', error.message); }
   finally {
+    clearTimeout(deadline);
     // Do not emit completion immediately after the final physical pulse.
     if (!run.controller.signal.aborted) {
       const remaining = PLAYBACK_ACK_MS - (performance.now() - started);

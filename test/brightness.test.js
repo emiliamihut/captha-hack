@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { boot } from './helpers.js';
-import { CODE_LENGTH, OBSERVE_MS } from '../shared/brightness.js';
+import { CODE_LENGTH, MAX_DIGIT, OBSERVE_MS } from '../shared/brightness.js';
 
 test('brightness: wrong device rejected; encrypted playback, fixed observation and complete code', async (t) => {
   let now = Date.now();
@@ -17,6 +17,7 @@ test('brightness: wrong device rejected; encrypted playback, fixed observation a
   const start = await app.api('POST', `${route}/probes/brightness/start`);
   assert.equal(start.status, 200);
   assert.equal(start.body.challenge.observeMs, OBSERVE_MS); assert.equal(start.body.challenge.length, 1);
+  assert.equal(start.body.challenge.maxDigit, MAX_DIGIT);
   assert.equal('digit' in start.body.challenge, false);
   for (let i = 0; i < CODE_LENGTH; i++) {
     const msg = await device.messages.next();

@@ -4,11 +4,11 @@ import { createInterface } from 'node:readline';
 import { release } from 'node:os';
 import { randomBytes } from 'node:crypto';
 
-// On macOS and native Windows preserve ordinary dev; WSL/Linux use
-// separate POSIX process groups so Ctrl+C cannot kill hardware mid-pulse.
 const posix = process.platform !== 'win32';
 const linux = process.platform === 'linux';
+const macOS = process.platform === 'darwin';
 const wsl = linux && /microsoft|wsl/i.test(release());
+const hasBrightnessHelper = linux || macOS || !posix;
 const port = process.env.PORT || '3000';
 const localEnv = { ...process.env, BRIGHTNESS_LOCAL_TOKEN: randomBytes(32).toString('hex') };
 const server = spawn(process.execPath, ['server/index.js'], {
@@ -25,10 +25,10 @@ function stop(code = 0) {
   stopping = true;
   exitCode = code;
   clearTimeout(startTimer);
-  if (helper && helper.exitCode === null && helper.signalCode === null) {
+  if (helper?.connected) {
     console.log('Oprire helper; astept restaurarea luminozitatii...');
-    // Signal only Node, not the PowerShell subprocess restoring brightness.
-    signal(helper);
+    // Let the helper cancel and restore before closing the server.
+    helper.send('stop', error => { if (error) console.error('Oprire helper:', error.message); });
   } else signal(server, true);
 }
 function openLink(line) {
@@ -41,17 +41,17 @@ function openLink(line) {
   url.pathname = '/';
   url.hash = '';
   opened = true;
-  const opener = wsl ? 'cmd.exe' : 'xdg-open';
+  const opener = macOS ? 'open' : !posix ? 'explorer.exe' : wsl ? 'cmd.exe' : 'xdg-open';
   const args = wsl ? ['/d', '/c', 'start', '', url.href] : [url.href];
   const child = spawn(opener, args, { stdio: 'ignore', detached: true });
   child.on('error', () => console.log('Deschide manual linkul afisat de helper.'));
   child.unref();
 }
 function startHelper() {
-  if (helper || stopping || !linux) return;
+  if (helper || stopping || !hasBrightnessHelper) return;
   console.log('Pornesc automat helperul Brightness...');
   helper = spawn(process.execPath, ['helpers/brightness/brightness.js', 'http://127.0.0.1:' + port], {
-    stdio: ['ignore', 'pipe', 'inherit'], detached: true, env: localEnv,
+    stdio: ['ignore', 'pipe', 'inherit', 'ipc'], detached: true, windowsHide: true, env: localEnv,
   });
   const lines = createInterface({ input: helper.stdout });
   lines.on('line', line => { console.log(line); openLink(line); });

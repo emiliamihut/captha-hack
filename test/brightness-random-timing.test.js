@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { makeSchedule } from '../helpers/brightness/schedule.js';
-import { OBSERVE_MS, MAX_DIGIT, GAP_MS } from '../shared/brightness.js';
+import { OBSERVE_MS, MAX_DIGIT, GAP_MS, PULSE_MS, PLAYBACK_ACK_MS } from '../shared/brightness.js';
 import { boot } from './helpers.js';
 
 test('random local schedule: correct count, fixed total, safe minimum scheduled gap', () => {
+  assert.equal(OBSERVE_MS, 7000);
+  assert.equal(MAX_DIGIT, 9);
+  assert.ok(2 * (GAP_MS + PULSE_MS) > 1000);
   const ends = new Set(), patterns = new Set();
   for (let digit=1; digit<=MAX_DIGIT; digit++) for(let trial=0; trial<80; trial++) {
     const {slots,end,minGap} = makeSchedule(digit);
     ends.add(end); patterns.add(JSON.stringify(slots));
     assert.equal(slots.filter(s=>s.active).length,digit);
-    assert.ok(end < OBSERVE_MS);
+    assert.ok(end < PLAYBACK_ACK_MS);
     assert.equal(minGap,GAP_MS);
     for (let i=1;i<slots.length;i++) assert.ok(slots[i].start-slots[i-1].start-slots[i-1].duration >= GAP_MS);
   }

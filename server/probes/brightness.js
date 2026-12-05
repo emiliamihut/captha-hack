@@ -29,7 +29,7 @@ export default {
   },
   submit(ctx, payload) {
     const digit = payload?.digit;
-    if (!Number.isInteger(digit) || digit < 1 || digit > MAX_DIGIT) throw new HttpError(400, 'bad_payload', 'Alege o cifră între 1 și 5.');
+    if (!Number.isInteger(digit) || digit < 1 || digit > MAX_DIGIT) throw new HttpError(400, 'bad_payload', `Alege o cifră între 1 și ${MAX_DIGIT}.`);
     const s = ctx.secret;
     const ms = ctx.now() - s.started;
     if (ms > WINDOW_MS) return unclear('Timpul a expirat.');

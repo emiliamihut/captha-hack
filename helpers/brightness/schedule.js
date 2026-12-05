@@ -11,8 +11,8 @@ export function makeSchedule(digit) {
   }
   const selected = new Set(order.slice(0, digit));
   const slots = Array.from({length: MAX_DIGIT}, (_, i) => ({
-    start: LEAD_MS + i * RANDOM_SLOT_MS + randomInt(0, 451),
-    duration: PULSE_MS + randomInt(0, 201),
+    start: LEAD_MS + i * RANDOM_SLOT_MS + randomInt(0, 61),
+    duration: PULSE_MS + randomInt(0, 26),
     active: selected.has(i),
   }));
   return {slots, end: LEAD_MS + MAX_DIGIT * RANDOM_SLOT_MS, minGap: GAP_MS};

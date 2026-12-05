@@ -454,6 +454,12 @@ code,
   max-width: 420px;
 }
 
+.brightness-page .keys {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 320px;
+}
+
 .btn.key {
   min-height: 64px;
   padding: 0;
