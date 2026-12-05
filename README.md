@@ -26,9 +26,40 @@ Ca să vezi tot drumul:
 
 ### Pornire cu analiza Ecou
 
-În același mediu în care rulezi Node, activează un mediu virtual Python și instalează dependențele cu `python -m pip install -r server/ecou_analysis/requirements.txt`. Serverul folosește implicit `python` pe Windows și `python3` pe Linux. Dacă ai mai multe instalări, setează `ECOU_PYTHON` la calea executabilului din mediul virtual înainte de `npm run dev`.
+Cu Python 3.12 instalat, creează mediul virtual în `server/ecou_analysis/.venv` și instalează dependențele. Pe macOS și Linux, comenzile sunt
+
+```bash
+python3.12 -m venv server/ecou_analysis/.venv
+server/ecou_analysis/.venv/bin/python -m pip install -r server/ecou_analysis/requirements.txt
+```
+
+Pe Windows, poți crea mediul cu `py -3.12 -m venv server/ecou_analysis/.venv` și instala dependențele cu `server\ecou_analysis\.venv\Scripts\python.exe -m pip install -r server/ecou_analysis/requirements.txt`.
+
+`npm run dev` și `npm start` folosesc automat acest mediu virtual. Poți alege alt executabil prin `ECOU_PYTHON`. În lipsa mediului local, serverul caută `python` pe Windows sau `python3` pe macOS și Linux.
 
 Deschide `http://localhost:3000/ecou/` și desenează forma de două ori. Sesiunea și analiza se salvează în `data/ecou/`. Verdictul fără referință rămâne „Neclar”, chiar când analiza produce metrici. Pentru o referință validată, setează `ECOU_REFERENCE` la calea fișierului privat.
+
+### Demo Ecou cu agentul Claude
+
+Agentul deschide proba Ecou într-o fereastră vizibilă și marchează comenzile cu chenare colorate. Tu apeși „Pornește proba” și desenezi forma de două ori. Claude citește rezultatul afișat și îl rezumă în română.
+
+Instalează dependențele demo-ului în mediul lui virtual, din directorul proiectului.
+
+```bash
+python3.12 -m venv browser_demo/.venv
+browser_demo/.venv/bin/python -m pip install -r browser_demo/requirements.txt
+browser_demo/.venv/bin/python -m playwright install chromium
+```
+
+Adaugă în `.env` cheia ta API Anthropic (`ANTHROPIC_API_KEY=...`). Implicit, demo-ul folosește `claude-sonnet-5-5`. Poți seta `CLAUDE_MODEL` dacă ai nevoie de alt model Claude. [Chei API Anthropic](https://platform.claude.com/settings/keys)
+
+Pornește aplicația cu `npm run dev`, apoi rulează demo-ul în alt terminal.
+
+```bash
+browser_demo/.venv/bin/python -m browser_demo.claude_demo
+```
+
+Dacă aplicația rulează pe alt port, adaugă `--port 3002` sau portul afișat de server. Pentru un Chrome deja instalat, adaugă `--chrome` urmat de calea către executabil. Cu `--smoke` poți verifica navigarea până la Ecou fără apeluri la Claude.
 
 ## Ce e gata și ce urmează
 
