@@ -44,6 +44,7 @@ Deschide `http://localhost:3000/ecou/` și desenează forma de două ori. Sesiun
 | Proba haptică pe server | Gata, cu teste: cifră cu cifră, fereastră fixă, verdict doar la final |
 | Proba haptică în pagină și pe telefon | Gata: tastele 1–5 și bara de timp; telefonul Android vibrează din Chrome |
 | Helperul de trackpad (MacBook) | Gata: `npm run trackpad` |
+| Aplicația helper pentru Mac (fără terminal) | Gata: `npm run app` o construiește, pagina o dă la descărcare. Nesemnată cu cont Apple: prima deschidere trebuie permisă din Configurări sistem |
 | Ecou pe server | Validează traseele, apelează Python și salvează analiza privat |
 | Ecou în pagină | Capturează două desene pe nevăzute și trimite automat datele |
 
@@ -78,8 +79,10 @@ web/
   css/base.css      stilul comun
 shared/             cod folosit și de server, și de pagini (servit la /shared/)
   haptic.js         timpii și tiparul vibrațiilor (server, telefon, trackpad)
+  local-helper.js   portul pe care pagina găsește helperul de trackpad de pe același Mac
   device-channel.js protocolul criptat al dispozitivului (pagina de telefon, teste)
-helpers/trackpad/   helperul care vibrează trackpadul MacBook-ului
+helpers/trackpad/   helperul care vibrează trackpadul MacBook-ului (trackpad.js, player.swift)
+  app/              același helper ca aplicație de Mac, din bara de meniu: `npm run app`
 demo-site/          site-ul de test: server.js și public/
 test/               testele serviciului și ale site-ului de test
 data/               ce salvează probele; nu intră în git
@@ -130,8 +133,9 @@ Regulile pe care le ține serverul comun, indiferent de probă:
 
 ## Dispozitivul
 
-Proba haptică trimite codul unui al doilea dispozitiv, pe un canal pe care pagina nu îl vede. Dispozitivul se leagă de sesiune în unul din două feluri:
+Proba haptică trimite codul unui al doilea dispozitiv, pe un canal pe care pagina nu îl vede. Pe un Mac, panoul „Dispozitiv” din pagina principală (și din pagina probei) dă de ales între „Pe acest laptop” (trackpadul) și „Pe alt dispozitiv” (telefonul). Dispozitivul se leagă de sesiune în unul din trei feluri:
 
+- **Pe acest laptop.** Un clic pe „Folosește trackpadul”. Pagina cere un token de legare și îl dă helperului de trackpad pornit pe același Mac, care ascultă doar pe `127.0.0.1` (`shared/local-helper.js`). Helperul îl duce serverului pe canalul lui, ca telefonul care scanează QR-ul. Butonul se aprinde singur când helperul e pornit. Cine nu are helperul îl ia de acolo, cu „Descarcă helperul (Mac)”: o aplicație mică, fără terminal (vezi [Aplicația helper](#aplicația-helper-fără-terminal)).
 - **QR.** Pagina principală și pagina probei haptice arată un cod QR cu un link de legare, `/device/#pair=<token>`. Telefonul care îl deschide se leagă singur. Tokenul merge o singură dată, expiră în 10 minute și pagina îl reînnoiește cât timp QR-ul e pe ecran.
 - **Cod.** Dispozitivul afișează un cod de patru caractere, iar omul îl tastează în pagină. Helperul de trackpad se leagă așa; linkul pe care îl afișează (`/haptic/#code=ABCD`) doar tastează codul în locul omului.
 
@@ -206,7 +210,8 @@ HZ=170 LEVEL=100 npm run trackpad             # altă frecvență și altă tăr
 ```
 
 1. Pornește serviciul (`npm run dev`), apoi, în alt terminal, helperul.
-2. Helperul afișează un link către pagina probei, de forma `http://localhost:3000/haptic/#code=ABCD`. Deschide-l: trackpadul se leagă singur de pagina aceea (și înlocuiește dispozitivul legat înainte, dacă era unul). Fără link: tastează codul de patru caractere în pagină, la „Dispozitiv”.
+2. Deschide pagina principală (`http://localhost:3000/`) și, la „Dispozitiv”, alege „Pe acest laptop” → „Folosește trackpadul”. Merge când pagina e deschisă de la adresa la care e conectat helperul (pentru serverul local: `localhost` sau `127.0.0.1`).
+   Helperul afișează și un link către pagina probei, de forma `http://localhost:3000/haptic/#code=ABCD`: cine îl deschide leagă trackpadul de pagina aceea (și înlocuiește dispozitivul legat înainte, dacă era unul). Fără link: tastează codul de patru caractere în pagină, la „Dispozitiv”.
 3. Ține un deget pe trackpad și pornește proba. Cifrele se pot apăsa și de la tastatură, cu tastele 1–5.
 
 La prima pornire, helperul compilează playerul (`helpers/trackpad/player.swift`, are nevoie de `swiftc`). Dacă pornești al doilea helper, primul se oprește singur. Implicit vibrația are 150 Hz, la 80%, valorile care s-au simțit bine la teste. Merge doar pe un MacBook cu trackpad Force Touch, pentru că folosește funcții private din macOS.
@@ -214,6 +219,37 @@ La prima pornire, helperul compilează playerul (`helpers/trackpad/player.swift`
 Cheia trackpadului o ține playerul: în Secure Enclave, când Mac-ul are unul (atunci nu poate fi copiată de pe Mac), altfel într-un fișier. Cu aceeași cheie, helperul repornit revine în aceeași sesiune. Cifrele ajung la helper criptate și doar playerul le deschide, chiar înainte să le redea: partea de Node a helperului nu le vede și nu are ce scrie în terminal.
 
 Prima conectare înscrie trackpadul la server. Când serverul rulează din același folder, helperul găsește singur cheia de înscriere (`data/device-key`). Pentru alt server: `DEVICE_KEY=<cheia> npm run trackpad -- http://…`.
+
+#### Aplicația helper (fără terminal)
+
+Același helper, ca aplicație de Mac care stă în bara de meniu. Pe Mac-ul omului nu trebuie nici Node, nici `swiftc`, nici codul proiectului.
+
+```bash
+npm run app     # o construiește (are nevoie de macOS cu swiftc), pentru Apple Silicon și Intel
+```
+
+Arhiva ajunge în `node_modules/.cache/esti-uman/app/`, iar serverul o dă la `/download/helper-mac.zip`. Cât timp arhiva există, pagina arată „Descarcă helperul (Mac)” la „Pe acest laptop”, atunci când nu găsește un helper pornit. După ce schimbi codul aplicației, construiește-o din nou.
+
+Cum merge pentru om:
+
+1. Descarcă arhiva din pagină, dezarhiveaz-o (dublu clic) și deschide „Esti uman Helper”.
+2. Aplicația nu e semnată cu un cont de dezvoltator Apple, așa că prima dată macOS o oprește. Se permite din Configurări sistem → Intimitate și securitate → „Deschide oricum”. Se face o singură dată.
+3. Aplicația apare în bara de meniu (o mână care atinge). În pagină: „Folosește trackpadul”.
+4. Aplicația întreabă dacă pagina aceea are voie să folosească trackpadul. Butonul implicit e „Refuză”; „Permite” se apasă cu mouse-ul.
+5. Dacă serverul nu cunoaște încă Mac-ul, aplicația cere cheia de înscriere, o singură dată. Apoi trackpadul e legat.
+
+Aplicația ține minte un singur server, cel al ultimei pagini permise („Uită serverul” din meniu îl șterge), și la următoarea pornire se conectează singură la el. Cheia trackpadului și serverul stau în `~/Library/Application Support/EstiUmanHelper/`. Cheia de înscriere nu se salvează nicăieri. Nu pot merge două helpere deodată pe același Mac: aplicația și `npm run trackpad` folosesc același port.
+
+#### Pe Mac-ul altcuiva
+
+Serverul rămâne pe un calculator, iar colegul simte vibrațiile pe trackpadul lui.
+
+1. Pe calculatorul cu serverul: `npm run app` (o dată), `npm run dev` și tunelul https, `cloudflared tunnel --url http://127.0.0.1:3000` (`brew install cloudflared`). Adresa `https://….trycloudflare.com` e publică atât timp cât merge tunelul și se schimbă la fiecare pornire.
+2. Colegul deschide în Chrome `https://….trycloudflare.com/`, la „Pe acest laptop” apasă „Descarcă helperul (Mac)” și deschide aplicația, ca mai sus.
+3. Apoi apasă „Folosește trackpadul”. Chrome întreabă o dată dacă pagina are voie să ajungă la aplicațiile de pe acel Mac: „Permite”. Aplicația întreabă și ea dacă pagina are voie, apoi cere cheia de înscriere.
+4. Cheia de înscriere e în `data/device-key` pe calculatorul cu serverul; trimite-o doar colegului. E nevoie de ea o singură dată pe Mac.
+
+Fără aplicație, din codul proiectului (Node 22 sau mai nou, `swiftc` din `xcode-select --install`, `npm install`): `DEVICE_KEY=<cheia de înscriere> npm run trackpad -- https://….trycloudflare.com`, apoi același clic în pagină sau linkul afișat de helper (`…/haptic/#code=ABCD`).
 
 ## API
 
@@ -230,8 +266,10 @@ Toate rutele sunt sub `/api`. Erorile au forma `{ error, message }`.
 | `POST /sessions/:sid/probes/:probe/submit` | Trimite răspunsul → `{ done, result }` sau `{ done: false, challenge }`. |
 | `POST /sessions/:sid/token` | Un token pentru verdictul sesiunii, o singură dată. Opțional `{ returnUrl }`. |
 | `POST /siteverify` | `{ secret, token }` → `{ success, verdict, probes }`. Pentru serverul unui site. |
-| `GET /info` | Adresele serviciului în rețeaua locală. |
+| `GET /info` | Adresele serviciului în rețeaua locală și dacă are aplicația helper de dat (`helperApp`). |
 | `GET /qr?url=…` | QR (SVG) doar pentru pagina de dispozitiv a acestui server, eventual cu `#pair=<token>`. |
+
+În afara `/api`: `GET /download/helper-mac.zip` dă aplicația helper, dacă a fost construită cu `npm run app` (altfel 404).
 
 ## Cum folosește un site verificarea
 
@@ -266,10 +304,12 @@ Proba haptică ține doar dacă cifrele ajung la un om care le simte și la nime
 - **Cine e dispozitiv.** Fiecare dispozitiv are o pereche de chei P-256 și dovedește la fiecare conectare că are cheia privată. Serverul primește doar chei înscrise (`data/devices.json`). Înscrierea cere cheia de înscriere, care apare numai în terminalul serverului și în `data/device-key`. Un program care doar vorbește cu serverul, sau un agent care controlează browserul, nu o are, deci nu poate primi cifre.
 - **Ce se vede pe rețea.** Cifrele pleacă criptate pentru cheia dispozitivului (ECDH, HKDF, AES-256-GCM), cu chei noi la fiecare conectare. Toate cadrele au aceeași lungime, oricare ar fi cifra. Codul de legare al dispozitivului pleacă la fel, criptat, deci cine ascultă nu poate lega dispozitivul altcuiva de sesiunea lui. Cheia de înscriere nu circulă: dispozitivul trimite doar o dovadă legată de conexiunea lui.
 - **Trackpadul.** Cadrul e deschis în playerul nativ, lângă motor. Cheia privată stă în Secure Enclave.
+- **Legarea din pagină („Pe acest laptop”).** Helperul ascultă doar pe `127.0.0.1` și răspunde doar paginilor serverului la care e conectat; alt site deschis în același browser nu primește nimic. Tot ce poate cere o pagină e legarea cu un token de o singură folosire, pe care îl verifică serverul. Pe acolo nu trece nicio cifră.
+- **Aplicația helper.** Nu știe dinainte niciun server: prima pagină care îi cere trackpadul trebuie permisă de om, într-o fereastră a aplicației care arată adresa paginii. „Refuză” e butonul implicit, iar o pagină refuzată nu mai primește răspuns până la repornirea aplicației. Cheia de înscriere scrisă în aplicație nu pleacă de pe Mac: serverul primește doar dovada legată de conexiunea aceea. Răspunsurile omului nu se pot da din variabile de mediu decât în binarul de test (`-D TESTHOOKS`), nu în aplicația împachetată.
 - **Ghicitul.** Patru cifre între 1 și 5 înseamnă o șansă din 625. Fiecare sesiune are trei încercări, iar după cinci probe la rând fără un „Pare om” dispozitivul intră în pauze tot mai lungi, oricâte sesiuni noi ar porni programul.
 - **Scoaterea unui dispozitiv.** Șterge intrarea lui din `data/devices.json`. La următoarea conectare e refuzat, fără repornire.
 
-Atacurile acestea sunt jucate în `test/security.test.js` și `test/trackpad.test.js`.
+Atacurile acestea sunt jucate în `test/security.test.js`, `test/trackpad.test.js` și `test/helper-app.test.js`.
 
 ## Limite cunoscute
 
@@ -278,6 +318,8 @@ Atacurile acestea sunt jucate în `test/security.test.js` și `test/trackpad.tes
 - Un om care simte vibrațiile și dictează cifrele unui program trece proba. Nicio verificare de acest fel nu oprește asta.
 - Momentele mesajelor rămân vizibile pe rețea. Omul răspunde după ce se termină vibrația, iar vibrația durează cât cifra, deci cine cronometrează mesajele poate deduce fiecare cifră după ce a fost deja răspunsă. Codul nu mai folosește atunci la nimic: fiecare probă are altul.
 - Dispozitivul nu verifică serverul cu care vorbește. Cine se dă drept server, sau stă între dispozitiv și server pe `http://`, îl poate face să vibreze ce vrea el, dar nu poate citi cifrele serverului adevărat.
+- Aplicația helper nu e semnată cu un cont de dezvoltator Apple și nu e notarizată. macOS o oprește la prima deschidere, iar cine o descarcă nu are cum verifica de unde vine, în afară de adresa de la care a luat-o.
+- Orice pagină care ajunge la `127.0.0.1` poate afla că aplicația helper e pornită pe acel Mac (atât; în Chrome, un site de pe internet are nevoie întâi de voia omului). Dacă omul permite în aplicație o pagină greșită, serverul acelei pagini îi poate face trackpadul să vibreze, dar nu primește cifrele altui server și nici cheia de înscriere.
 - Sesiunile și tokenurile stau în memorie. O repornire a serverului le șterge. Dispozitivele înscrise rămân.
 - iPhone nu poate vibra din browser. Niciun browser de pe iPhone (Safari, Chrome) nu are `navigator.vibrate`, iar trucul cu checkbox-ul din iOS 18 a fost închis în iOS 26.5. Pagina de dispozitiv o spune de la început, iar pagina principală arată „nu poate vibra”. Folosiți un telefon Android sau trackpadul.
 - Pe `http://` din rețeaua locală, telefonul nu poate ține ecranul aprins. Dacă ecranul se stinge, vibrația se oprește. Folosiți tunelul (https) sau măriți timpul de stingere a ecranului.

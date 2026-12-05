@@ -39,6 +39,8 @@ export function loadConfig(overrides = {}) {
     webDir: path.join(root, 'web'),
     sharedDir: path.join(root, 'shared'),
     dataDir: process.env.DATA_DIR ?? path.join(root, 'data'),
+    // Aplicatia helper pentru Mac, facuta cu `npm run app`. Serverul o da la descarcare daca exista.
+    helperAppFile: path.join(root, 'node_modules', '.cache', 'esti-uman', 'app', 'EstiUman-Helper-mac.zip'),
 
     sessionTtlMs: positive('SESSION_TTL_MS', 30 * 60_000),
     sessionsPerMinute: positive('SESSIONS_PER_MINUTE', 300), // pe adresă IP

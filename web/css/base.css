@@ -488,6 +488,29 @@ code,
   }
 }
 
+/* Panoul "Dispozitiv": pe acest laptop sau pe alt dispozitiv, una langa alta. */
+.choices {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.choice {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  justify-items: start;
+  padding: 18px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.choice h3,
+.choice p {
+  margin: 0;
+}
+
 /* QR pentru pagina de dispozitiv: fundal alb, ca sa se scaneze usor. */
 .qr {
   display: block;
