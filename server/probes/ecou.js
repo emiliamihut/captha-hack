@@ -1,11 +1,17 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { analyzeEcou } from '../analyze-ecou.js';
 import { HttpError } from '../errors.js';
 
+// Ecou: schelet minim, care merge cap-coadă.
+//
+// Ce face deja: alege forma și punctul de start pe server, verifică forma datelor primite
+// și salvează sesiunea în data/ecou/.
+// Ce rămâne de construit: măsurătorile și scorul (shared/analysis/), apoi verdictul de aici.
+
 const SHAPES = [
-  { id: 'circle', prompt: 'Desenează un cerc dintr-o singură mișcare' },
   { id: 'heart', prompt: 'Desenează o inimă dintr-o singură mișcare' },
   { id: 'star', prompt: 'Desenează o stea în cinci colțuri dintr-o singură mișcare' },
+  { id: 'eight', prompt: 'Desenează cifra opt dintr-o singură mișcare' },
+  { id: 'spiral', prompt: 'Desenează o spirală cu trei rotiri' },
 ];
 const ATTEMPTS = 2;
 const MAX_ATTEMPTS_SENT = 3;
@@ -22,43 +28,12 @@ function readAttempt(raw) {
   if (!Array.isArray(points) || points.length < MIN_POINTS || points.length > MAX_POINTS) {
     throw bad(`Fiecare încercare are între ${MIN_POINTS} și ${MAX_POINTS} de puncte.`);
   }
-  const legacy = Array.isArray(points[0]);
-  let lastTime = 0;
-  let firstX;
-  let firstY;
-  let moved = false;
-  const cleanPoints = points.map((point, index) => {
-    const coords = legacy
-      ? point
-      : point && !Array.isArray(point) && [point.x, point.y, point.t];
-    if (!Array.isArray(coords) || coords.length !== 3 || !coords.every(Number.isFinite)) {
-      throw bad('Punctele trebuie să aibă coordonate și timestamp în milisecunde.');
+  for (const point of points) {
+    if (!Array.isArray(point) || point.length !== 3 || !point.every(Number.isFinite)) {
+      throw bad('Un punct e [x, y, milisecunde de la apăsare].');
     }
-    const [x, y, t] = coords;
-    if (Math.abs(x) > 1e6 || Math.abs(y) > 1e6 || t < lastTime || t > 180000) {
-      throw bad('Coordonatele sau timestampurile sunt în afara intervalului acceptat.');
-    }
-    lastTime = t;
-    if (index === 0) {
-      firstX = x;
-      firstY = y;
-    }
-    moved ||= x !== firstX || y !== firstY;
-    if (legacy) return coords;
-
-    const clean = { x, y, t };
-    for (const key of ['pressure', 'width', 'height', 'tiltX', 'tiltY']) {
-      if (Number.isFinite(point[key])) clean[key] = point[key];
-    }
-    if (['pointerdown', 'pointermove', 'pointerup'].includes(point.type)) clean.type = point.type;
-    return clean;
-  });
-  if (!moved) throw bad('Traseul trebuie să conțină mișcare.');
-
-  const attempt = { points: cleanPoints, pointerType: label(raw.pointerType, 'unknown'), trusted: raw.trusted === true };
-  if (Number.isFinite(raw.reactionTime) && raw.reactionTime >= 0) attempt.reactionTime = raw.reactionTime;
-  if (!legacy) attempt.duration = lastTime - cleanPoints[0].t;
-  return attempt;
+  }
+  return { points, pointerType: label(raw.pointerType, 'unknown'), trusted: raw.trusted === true };
 }
 
 export default {
@@ -84,34 +59,25 @@ export default {
     }
     const attempts = sent.map(readAttempt);
 
-    const record = {
+    await ctx.save({
       id: randomUUID(),
-      kind: payload.kind === 'test' ? 'test' : 'unlabeled',
+      // Cine a desenat: „human”, numele unui imitator sau „test”. Eticheta o pune cine colectează.
+      kind: label(payload.kind, 'unlabeled'),
       device: label(payload.device, 'unknown'),
       challenge: ctx.secret.challenge,
       attempts,
       createdAt: new Date().toISOString(),
-    };
+    });
 
-    let analysis;
-    try {
-      analysis = await analyzeEcou(record);
-    } catch (error) {
-      ctx.log(new Error('Motorul Ecou nu a putut analiza traseele.', { cause: error }));
-    }
-    const pair = analysis?.metrics.pair;
-    const comparison = pair ? { meanPx: pair.start_mean_px, endPx: pair.start_end_px, similarity: pair.similarity_100 } : null;
-    await ctx.save({ ...record, comparison, analysis: analysis ?? null });
+    // TODO: măsurători + scor. Până atunci proba nu se pronunță.
     return {
-      preview: {
-        comparison,
-        circles: analysis && record.challenge.shape === 'circle'
-          ? analysis.metrics.geometry.map((drawing) => drawing.circle_comparison)
-          : null,
-      },
       result: {
-        verdict: analysis?.verdict ?? 'unclear',
-        details: analysis ? {} : { note: 'Traseele au fost salvate. Nu s-a putut calcula scorul pentru această pereche.' },
+        verdict: 'unclear',
+        score: null,
+        details: {
+          points: attempts.map((attempt) => attempt.points.length),
+          note: 'Traseele au fost salvate. Analiza nu e implementată încă.',
+        },
       },
     };
   },

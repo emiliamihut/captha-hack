@@ -26,7 +26,6 @@ export function createRunner({ probes, devices, store, config }) {
       sendToDevice: (type, payload) => devices.sendToDevice(session, message(type, payload)),
       sendToPage: (type, payload) => devices.sendToPage(session, message(type, payload)),
       save: (record) => store.save(probe.id, record),
-      log,
     };
   }
 
@@ -69,7 +68,7 @@ export function createRunner({ probes, devices, store, config }) {
     }
   }
 
-  async function submit(session, probe, payload, showPreview = false) {
+  async function submit(session, probe, payload) {
     const state = stateOf(session, probe);
     const run = state.run;
     if (!run) throw new HttpError(409, 'no_active_run', 'Proba nu e pornită.');
@@ -106,9 +105,7 @@ export function createRunner({ probes, devices, store, config }) {
       })
       .catch(log);
     devices.notifyPage(session.id);
-    const response = { done: true, result, attemptsLeft };
-    if (showPreview && outcome.preview) response.preview = outcome.preview;
-    return response;
+    return { done: true, result, attemptsLeft };
   }
 
   /** Sesiunea așa cum o vede pagina. Secretele probelor nu apar aici. */

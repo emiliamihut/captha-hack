@@ -15,8 +15,7 @@ window.addEventListener('unhandledrejection', (event) => showError(event.reason)
 window.addEventListener('error', (event) => showError(event.error ?? new Error(event.message)));
 
 export async function openProbe(id) {
-  const navigation = performance.getEntriesByType('navigation')[0];
-  const session = await loadSession({ resetEcou: id === 'ecou' && navigation?.type === 'reload' });
+  const session = await loadSession();
   const probe = session.probes.find((item) => item.id === id);
   if (!probe) throw new Error(`Proba „${id}” nu există pe server.`);
 

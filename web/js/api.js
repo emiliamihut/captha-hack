@@ -41,10 +41,9 @@ function remember(session) {
 // ── Sesiune ──────────────────────────────────────────────────────────────────
 
 /** Sesiunea acestui tab. Dacă lipsește sau a expirat, serverul face una nouă. */
-export async function loadSession({ resetEcou = false } = {}) {
+export async function loadSession() {
   if (sessionId()) {
     try {
-      if (resetEcou) return await call('POST', sessionRoute('/probes/ecou/refresh'));
       return await call('GET', sessionRoute());
     } catch (error) {
       if (error.status !== 404) throw error;

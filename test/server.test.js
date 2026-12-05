@@ -55,8 +55,7 @@ test('ecou: pornire, trimitere, salvare pe disc și verdict', async (t) => {
   assert.equal(sent.status, 200);
   assert.equal(sent.body.done, true);
   assert.equal(sent.body.result.verdict, 'unclear');
-  assert.equal(sent.body.result.score, null);
-  assert.equal(sent.body.result.details.metrics, undefined);
+  assert.deepEqual(sent.body.result.details.points, [32, 40]);
 
   const files = await readdir(path.join(app.dataDir, 'ecou'));
   assert.equal(files.length, 1);
