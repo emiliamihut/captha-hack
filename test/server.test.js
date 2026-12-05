@@ -3,10 +3,9 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { HttpError } from '../server/errors.js';
+import { VERSION, generateDeviceKey, publicKeyOf } from '../shared/device-channel.js';
 import { combineVerdicts } from '../shared/verdict.js';
-import { boot, circle, inbox, wait } from './helpers.js';
-
-const wrong = (digits) => digits.map((digit) => (digit === 1 ? 2 : 1));
+import { boot, circle, wait } from './helpers.js';
 
 /** Leagă un dispozitiv nou de sesiune. */
 async function pair(app, sid) {
@@ -95,89 +94,6 @@ test('ecou: date greșite ca formă → 400, iar proba rămâne pornită', async
     attempts: [{ points: circle() }, { points: circle() }],
   });
   assert.equal(accepted.status, 200);
-});
-
-test('haptic: fără dispozitiv nu pornește și nu consumă încercări', async (t) => {
-  const app = await boot(t);
-  const { id } = await app.session();
-  const refused = await app.api('POST', `/sessions/${id}/probes/haptic/start`);
-  assert.equal(refused.status, 409);
-  assert.equal(refused.body.error, 'device_required');
-  const view = (await app.api('GET', `/sessions/${id}`)).body;
-  assert.equal(view.probes.find((probe) => probe.id === 'haptic').attemptsLeft, 3);
-});
-
-test('haptic: codul ajunge doar la dispozitiv, iar răspunsul corect dă „human”', async (t) => {
-  const app = await boot(t);
-  const { id } = await app.session();
-
-  const page = app.socket({ role: 'page', sessionId: id });
-  const pageUpdates = inbox(page, 'session:update');
-  const pageMessages = inbox(page, 'probe');
-  await new Promise((resolve) => page.on('connect', resolve));
-
-  const device = await pair(app, id);
-  assert.deepEqual(await device.states.next(), { paired: true, code: null, name: 'Telefon de test' });
-  await pageUpdates.next();
-  assert.deepEqual((await app.api('GET', `/sessions/${id}`)).body.device, { name: 'Telefon de test', connected: true });
-
-  const started = await app.api('POST', `/sessions/${id}/probes/haptic/start`);
-  assert.equal(started.status, 200);
-  assert.deepEqual(started.body.challenge, { length: 4, maxDigit: 5 });
-  assert.deepEqual(Object.keys(started.body).sort(), ['attemptsLeft', 'challenge', 'deadline']);
-
-  const played = await device.messages.next();
-  assert.equal(played.probe, 'haptic');
-  assert.equal(played.type, 'play');
-  const { digits } = played.payload;
-  assert.equal(digits.length, 4);
-  assert.ok(digits.every((digit) => Number.isInteger(digit) && digit >= 1 && digit <= 5));
-
-  // Pagina nu primește codul nici prin socket, nici în starea sesiunii.
-  await wait(50);
-  assert.equal(pageMessages.count(), 0);
-  const during = await app.api('GET', `/sessions/${id}`);
-  assert.equal(JSON.stringify(during.body).includes(JSON.stringify(digits)), false);
-  assert.equal(during.body.probes.find((probe) => probe.id === 'haptic').status, 'active');
-
-  const answered = await app.api('POST', `/sessions/${id}/probes/haptic/submit`, { digits });
-  assert.equal(answered.status, 200);
-  assert.equal(answered.body.result.verdict, 'human');
-  assert.equal((await app.api('GET', `/sessions/${id}`)).body.verdict, 'human');
-
-  // Același cod nu mai poate fi trimis a doua oară.
-  assert.equal((await app.api('POST', `/sessions/${id}/probes/haptic/submit`, { digits })).status, 409);
-
-  const log = (await readFile(path.join(app.dataDir, 'results.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
-  assert.equal(log.length, 1);
-  assert.equal(log[0].probe, 'haptic');
-  assert.equal(log[0].verdict, 'human');
-});
-
-test('haptic: după trei coduri greșite nu mai sunt încercări', async (t) => {
-  const app = await boot(t);
-  const { id } = await app.session();
-  const device = await pair(app, id);
-  const codes = [];
-
-  for (let attempt = 1; attempt <= 3; attempt += 1) {
-    const started = await app.api('POST', `/sessions/${id}/probes/haptic/start`);
-    assert.equal(started.body.attemptsLeft, 3 - attempt);
-    const { digits } = (await device.messages.next()).payload;
-    codes.push(digits.join(''));
-
-    const malformed = await app.api('POST', `/sessions/${id}/probes/haptic/submit`, { digits: [1, 2, 9, 4] });
-    assert.equal(malformed.status, 400);
-
-    const answered = await app.api('POST', `/sessions/${id}/probes/haptic/submit`, { digits: wrong(digits) });
-    assert.equal(answered.body.result.verdict, 'unclear');
-    assert.equal('code' in answered.body.result.details, false);
-  }
-
-  const refused = await app.api('POST', `/sessions/${id}/probes/haptic/start`);
-  assert.equal(refused.status, 429);
-  assert.equal(refused.body.error, 'no_attempts_left');
-  assert.equal(device.messages.count(), 0);
 });
 
 test('o probă expirată nu mai primește răspuns', async (t) => {
@@ -281,19 +197,18 @@ test('legarea: cod greșit, prea multe încercări, un dispozitiv pe sesiune', a
 test('dispozitivul se poate elibera, deconecta și reconecta', async (t) => {
   const app = await boot(t);
   const { id } = await app.session();
-  const token = 'x'.repeat(40);
-  const device = await app.device({ token });
+  const device = await app.device();
   await app.api('POST', `/sessions/${id}/device`, { code: device.code });
   await device.states.next();
 
   // Deconectat: legătura rămâne, dar proba haptică nu pornește.
   device.socket.close();
   await wait(50);
-  assert.deepEqual((await app.api('GET', `/sessions/${id}`)).body.device, { name: 'Telefon de test', connected: false });
+  assert.deepEqual((await app.api('GET', `/sessions/${id}`)).body.device, { name: 'Telefon de test', connected: false, ready: false, haptics: true });
   assert.equal((await app.api('POST', `/sessions/${id}/probes/haptic/start`)).body.error, 'device_required');
 
-  // Același token: revine în aceeași sesiune, fără cod nou.
-  const back = await app.device({ token });
+  // Aceeași cheie: revine în aceeași sesiune, fără cod nou.
+  const back = await app.device({}, { keys: device.keys });
   assert.equal(back.code, null);
   assert.equal((await app.api('GET', `/sessions/${id}`)).body.device.connected, true);
 
@@ -310,7 +225,7 @@ test('sesiunea nouă a aceluiași browser păstrează dispozitivul', async (t) =
   const device = await pair(app, old.id);
 
   const next = await app.session({ previous: old.id });
-  assert.deepEqual(next.device, { name: 'Telefon de test', connected: true });
+  assert.deepEqual(next.device, { name: 'Telefon de test', connected: true, ready: true, haptics: true });
   assert.equal((await app.api('GET', `/sessions/${old.id}`)).body.device, null);
 
   await app.api('POST', `/sessions/${next.id}/probes/haptic/start`);
@@ -331,22 +246,28 @@ test('o sesiune expirată dispare și își eliberează dispozitivul', async (t)
   assert.match(released.code, /^[A-Z2-9]{4}$/);
 });
 
-test('socket: sesiune necunoscută, rol greșit și cheia de dispozitiv', async (t) => {
-  const app = await boot(t, { deviceKey: 'cheia-echipei' });
+test('socket: sesiune necunoscută, rol greșit și dispozitiv fără o cheie publică bună', async (t) => {
+  const app = await boot(t);
   const refusal = (auth) =>
     new Promise((resolve) => {
       const socket = app.socket(auth);
       socket.on('connect_error', (error) => resolve(error.message));
       socket.on('connect', () => resolve('connected'));
     });
-  const token = 'y'.repeat(40);
+  const publicKey = await publicKeyOf(await generateDeviceKey());
+  const offCurve = Buffer.alloc(65, 7);
+  offCurve[0] = 4;
 
   assert.equal(await refusal({ role: 'page', sessionId: 'nu-exista' }), 'session_not_found');
   assert.equal(await refusal({ role: 'altceva' }), 'bad_role');
-  assert.equal(await refusal({ role: 'device', token }), 'device_key_required');
-  assert.equal(await refusal({ role: 'device', token, key: 'gresita' }), 'device_key_required');
-  assert.equal(await refusal({ role: 'device', token: 'scurt', key: 'cheia-echipei' }), 'bad_device_token');
-  assert.equal(await refusal({ role: 'device', token, key: 'cheia-echipei' }), 'connected');
+  // protocolul vechi: un token ales de dispozitiv nu mai e o identitate
+  assert.equal(await refusal({ role: 'device', token: 'y'.repeat(40) }), 'bad_device_key');
+  assert.equal(await refusal({ role: 'device', v: VERSION }), 'bad_device_key');
+  assert.equal(await refusal({ role: 'device', v: 1, publicKey }), 'bad_device_key');
+  assert.equal(await refusal({ role: 'device', v: VERSION, publicKey: publicKey.slice(1) }), 'bad_device_key');
+  assert.equal(await refusal({ role: 'device', v: VERSION, publicKey: offCurve.toString('base64url') }), 'bad_device_key');
+  // o cheie bună trece de poartă; dovada și înscrierea vin după (test/security.test.js)
+  assert.equal(await refusal({ role: 'device', v: VERSION, publicKey }), 'connected');
 });
 
 test('tokenul: un verdict, o singură folosire, doar cu secretul site-ului', async (t) => {
@@ -415,7 +336,7 @@ test('limita de sesiuni pe minut și cereri care nu pot fi citite', async (t) =>
 
 test('paginile și fișierele comune sunt servite', async (t) => {
   const app = await boot(t);
-  for (const route of ['/', '/haptic/', '/ecou/', '/device/', '/css/base.css', '/js/api.js', '/shared/verdict.js', '/socket.io/socket.io.esm.min.js']) {
+  for (const route of ['/', '/haptic/', '/ecou/', '/device/', '/css/base.css', '/js/api.js', '/shared/verdict.js', '/shared/haptic.js', '/shared/device-channel.js', '/socket.io/socket.io.esm.min.js']) {
     const response = await fetch(`${app.url}${route}`);
     assert.equal(response.status, 200, route);
   }
@@ -427,4 +348,79 @@ test('paginile și fișierele comune sunt servite', async (t) => {
   assert.equal((await fetch(`${app.url}/shared/..%2Fserver%2Fconfig.js`)).status, 404);
   const info = await app.api('GET', '/info');
   assert.ok(Array.isArray(info.body.lanUrls));
+});
+
+test('codul QR: doar pagina de dispozitiv a acestui server, eventual cu token de legare', async (t) => {
+  const app = await boot(t);
+  const qr = (url) => fetch(`${app.url}/api/qr?url=${encodeURIComponent(url)}`);
+  const host = new URL(app.url).host;
+
+  for (const url of [`${app.url}/device/`, `${app.url}/device/#pair=${'a'.repeat(22)}`]) {
+    const ok = await qr(url);
+    assert.equal(ok.status, 200, url);
+    assert.match(ok.headers.get('content-type'), /^image\/svg\+xml/);
+    assert.match(await ok.text(), /^<svg /);
+  }
+
+  const refused = [
+    '',
+    'https://altceva.example/device/',
+    `${app.url}/login`,
+    `${app.url}/device/?x=1`,
+    `${app.url}/device/#key=secret`,
+    `http://a:b@${host}/device/`,
+    'javascript:alert(1)//device/',
+    `${app.url}/device/#pair=${'a'.repeat(300)}`,
+  ];
+  for (const url of refused) assert.equal((await qr(url)).status, 400, url);
+  assert.equal((await fetch(`${app.url}/api/qr`)).status, 400);
+});
+
+test('legarea din QR: tokenul leagă direct telefonul, o singură dată', async (t) => {
+  const clock = { time: 1_000_000 };
+  const app = await boot(t, { now: () => clock.time });
+  const { id } = await app.session();
+  const link = (sid) => app.api('POST', `/sessions/${sid}/pair-link`);
+  const scan = (device, token) => device.socket.timeout(1000).emitWithAck('device:pair', token);
+
+  const first = await link(id);
+  assert.equal(first.status, 201);
+  assert.match(first.body.token, /^[\w-]{22}$/);
+  assert.equal(first.body.ttlMs, 10 * 60_000);
+
+  // telefonul deschide /device/#pair=<token>: legat fara cod tastat
+  const phone = await app.device();
+  assert.deepEqual(await scan(phone, first.body.token), { ok: true });
+  assert.equal((await phone.states.next()).paired, true);
+  assert.equal((await app.api('GET', `/sessions/${id}`)).body.device.connected, true);
+
+  // tokenul merge o singura data; sesiunea legata nu ia alt telefon
+  const other = await app.device();
+  assert.deepEqual(await scan(other, first.body.token), { ok: false, error: 'pair_link_expired' });
+  assert.deepEqual(await scan(other, (await link(id)).body.token), { ok: false, error: 'device_already_bound' });
+
+  // scanarea muta telefonul legat pe sesiunea noua
+  const newer = await app.session();
+  assert.deepEqual(await scan(phone, (await link(newer.id)).body.token), { ok: true });
+  assert.equal((await phone.states.next()).paired, false);
+  assert.equal((await phone.states.next()).paired, true);
+  assert.equal((await app.api('GET', `/sessions/${id}`)).body.device, null);
+  assert.equal((await app.api('GET', `/sessions/${newer.id}`)).body.device.connected, true);
+
+  // pagina elibereaza telefonul: el primeste un cod nou
+  const released = await app.api('DELETE', `/sessions/${newer.id}/device`);
+  assert.equal(released.status, 200);
+  assert.equal(released.body.device, null);
+  const unpaired = await phone.states.next();
+  assert.equal(unpaired.paired, false);
+  assert.match(unpaired.code, /^[A-Z2-9]{4}$/);
+
+  // un link nou il anuleaza pe cel vechi; un link expira; gunoiul e refuzat
+  const old = await link(id);
+  const current = await link(id);
+  assert.deepEqual(await scan(other, old.body.token), { ok: false, error: 'pair_link_expired' });
+  clock.time += current.body.ttlMs + 1;
+  assert.deepEqual(await scan(other, current.body.token), { ok: false, error: 'pair_link_expired' });
+  assert.deepEqual(await scan(other, 42), { ok: false, error: 'pair_link_expired' });
+  assert.equal((await link('nu-exista')).status, 404);
 });

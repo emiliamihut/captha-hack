@@ -1,5 +1,6 @@
 import { LABELS } from '/shared/verdict.js';
-import { getInfo, issueToken, loadSession, newSession, onSessionChange, pairDevice } from './api.js';
+import { issueToken, loadSession, newSession, onSessionChange } from './api.js';
+import { deviceAddress, devicePanel, watchPairLink } from './device-panel.js';
 import { attemptsText, el, showError, verdictBadge } from './ui.js';
 
 // Pagina principală: probele, dispozitivul legat și verdictul sesiunii.
@@ -21,7 +22,7 @@ const VERDICT_TEXT = {
   bot: 'O probă a văzut un comportament automat.',
 };
 
-let lanUrl = null;
+let renderDevice = () => {}; // panoul "Dispozitiv", gata dupa ce stim adresa din retea
 
 /** Adresa la care se întoarce omul după verificare, dacă l-a trimis un site. */
 const returnUrl = () => sessionStorage.getItem(RETURN_KEY);
@@ -43,75 +44,6 @@ function probeCard(probe) {
     el('div', { class: 'row spread' }, el('h3', { text: probe.title }), state),
     el('p', { class: 'muted', text: probe.description }),
     el('div', { class: 'row spread' }, action, el('span', { class: 'muted small', text: attemptsText(probe.attemptsLeft) })),
-  );
-}
-
-function deviceForm() {
-  const input = el('input', {
-    class: 'field code',
-    name: 'code',
-    maxlength: '4',
-    autocomplete: 'off',
-    autocapitalize: 'characters',
-    spellcheck: 'false',
-    placeholder: 'cod',
-    'aria-label': 'Codul afișat pe dispozitiv',
-    required: true,
-  });
-  const form = el(
-    'form',
-    {
-      class: 'row',
-      onsubmit: async (event) => {
-        event.preventDefault();
-        try {
-          showError(null);
-          render(await pairDevice(input.value));
-        } catch (error) {
-          showError(error);
-        }
-      },
-    },
-    input,
-    el('button', { class: 'btn primary', type: 'submit', text: 'Leagă' }),
-  );
-  const address = `${lanUrl ?? location.origin}/device/`;
-  return [
-    el('p', { text: 'Proba haptică trimite codul unui al doilea dispozitiv, nu acestei pagini.' }),
-    el(
-      'p',
-      { class: 'muted' },
-      'Deschide ',
-      el('a', { href: '/device/', target: '_blank', rel: 'noopener', class: 'mono', text: address }),
-      ' pe telefon sau pornește helperul, apoi tastează aici codul pe care îl vezi acolo.',
-    ),
-    form,
-  ];
-}
-
-function renderDevice(session) {
-  nodes.device.hidden = !session.probes.some((probe) => probe.needsDevice);
-  const state = session.device ? `${session.device.name}|${session.device.connected}` : 'none';
-  // Nu redesena formularul dacă nu s-a schimbat nimic: s-ar pierde ce a tastat omul.
-  if (nodes.deviceBody.dataset.state === state) return;
-  nodes.deviceBody.dataset.state = state;
-
-  if (!session.device) {
-    nodes.deviceBody.replaceChildren(...deviceForm());
-    return;
-  }
-  nodes.deviceBody.replaceChildren(
-    el('p', {
-      class: 'status',
-      'data-on': String(session.device.connected),
-      text: `${session.device.name} · ${session.device.connected ? 'conectat' : 'deconectat'}`,
-    }),
-    el('p', {
-      class: 'muted',
-      text: session.device.connected
-        ? 'Codul probei haptice ajunge doar acolo.'
-        : 'Dispozitivul nu mai răspunde. Redeschide pagina lui ca să revină.',
-    }),
   );
 }
 
@@ -145,6 +77,7 @@ function render(session) {
     nodes.origin.textContent = `Verificare cerută de ${site}. La final te întorci acolo.`;
   }
   nodes.probes.replaceChildren(...session.probes.map(probeCard));
+  nodes.device.hidden = !session.probes.some((probe) => probe.needsDevice);
   renderDevice(session);
   renderVerdict(session);
 }
@@ -178,10 +111,10 @@ async function main() {
     history.replaceState(null, '', '/');
   }
 
-  const [session, info] = await Promise.all([loadSession(), getInfo().catch(() => ({ lanUrls: [] }))]);
-  const local = ['localhost', '127.0.0.1'].includes(location.hostname);
-  lanUrl = local ? (info.lanUrls[0] ?? null) : null;
+  const [session, address] = await Promise.all([loadSession(), deviceAddress()]);
+  renderDevice = devicePanel(nodes.deviceBody, { address, onSession: render });
   render(session);
+  await watchPairLink(render); // linkul helperului de trackpad: /#code=…
 
   onSessionChange(async () => {
     try {

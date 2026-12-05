@@ -19,10 +19,13 @@ npm test
 
 Ca să vezi tot drumul:
 
-1. Deschide `http://localhost:3000/device/?debug` într-o fereastră. E „dispozitivul” și își arată codul.
+1. Deschide `http://localhost:3000/device/?debug#key=<cheia de înscriere>` într-o fereastră. E „dispozitivul” și își arată codul. Cheia de înscriere apare în terminalul serverului; e nevoie de ea o singură dată pe browser (vezi [Securitate](#securitate)).
 2. Deschide `http://localhost:3000`, tastează codul la „Dispozitiv” și apasă „Leagă”.
-3. Pornește proba haptică. Codul apare doar în fereastra dispozitivului (din cauza `?debug`); tastează-l în pagină.
-4. Deschide `http://localhost:4000`, scrie un mesaj și urmează verificarea. Site-ul publică doar dacă verdictul e „Pare om”.
+3. În fereastra dispozitivului apasă „Pregătește vibrațiile”. În pagina principală dispozitivul apare „pregătit”.
+4. Pornește proba haptică. La fiecare cifră, fereastra dispozitivului scrie câte vibrații are (doar din cauza `?debug`). Așteaptă 3 secunde, apoi apasă cifra în pagină. Un răspuns corect dat mai repede decât ar fi durat vibrația primește „Pare automat”.
+5. Deschide `http://localhost:4000`, scrie un mesaj și urmează verificarea. Site-ul publică doar dacă verdictul e „Pare om”.
+
+Pentru vibrații adevărate, vezi [Proba haptică](#proba-haptică).
 
 ### Pornire cu analiza Ecou
 
@@ -36,9 +39,11 @@ Deschide `http://localhost:3000/ecou/` și desenează forma de două ori. Sesiun
 |---|---|
 | Sesiuni, încercări, termen-limită, verdictul sesiunii | Gata, cu teste |
 | Canalul către dispozitiv și legarea prin cod | Gata, cu teste |
+| Dispozitive înscrise, cu cheie proprie, și cifre criptate până la dispozitiv | Gata, cu teste de atac (`test/security.test.js`) |
 | Token pentru site-uri și `siteverify` | Gata, cu teste |
-| Proba haptică pe server | Schelet: generează codul, îl trimite dispozitivului întreg, compară răspunsul |
-| Proba haptică în pagină și pe dispozitiv | Schelet: un câmp pentru cod; dispozitivul nu vibrează încă |
+| Proba haptică pe server | Gata, cu teste: cifră cu cifră, fereastră fixă, verdict doar la final |
+| Proba haptică în pagină și pe telefon | Gata: tastele 1–5 și bara de timp; telefonul Android vibrează din Chrome |
+| Helperul de trackpad (MacBook) | Gata: `npm run trackpad` |
 | Ecou pe server | Validează traseele, apelează Python și salvează analiza privat |
 | Ecou în pagină | Capturează două desene pe nevăzute și trimite automat datele |
 
@@ -53,6 +58,8 @@ server/
   runner.js         regulile comune ale probelor
   sessions.js       sesiunile, în memorie
   devices.js        canalul în timp real: pagini și dispozitive
+  channel.js        salutul și criptarea către dispozitiv
+  enrollment.js     dispozitivele înscrise și cheia de înscriere
   tokens.js         tokenurile pentru site-uri
   store.js          scrierea în data/
   analyze-ecou.js    puntea dintre Node și Python
@@ -70,6 +77,9 @@ web/
   js/ui.js          ajutoare de interfață
   css/base.css      stilul comun
 shared/             cod folosit și de server, și de pagini (servit la /shared/)
+  haptic.js         timpii și tiparul vibrațiilor (server, telefon, trackpad)
+  device-channel.js protocolul criptat al dispozitivului (pagina de telefon, teste)
+helpers/trackpad/   helperul care vibrează trackpadul MacBook-ului
 demo-site/          site-ul de test: server.js și public/
 test/               testele serviciului și ale site-ului de test
 data/               ce salvează probele; nu intră în git
@@ -120,22 +130,90 @@ Regulile pe care le ține serverul comun, indiferent de probă:
 
 ## Dispozitivul
 
-Proba haptică trimite codul unui al doilea dispozitiv, pe un canal pe care pagina nu îl vede. Dispozitivul se conectează singur la server și afișează un cod de patru caractere. Omul tastează codul în pagină și așa îl leagă de sesiune. O sesiune nouă din același browser păstrează dispozitivul.
+Proba haptică trimite codul unui al doilea dispozitiv, pe un canal pe care pagina nu îl vede. Dispozitivul se leagă de sesiune în unul din două feluri:
 
-Pagina `web/device/` e un dispozitiv gata făcut pentru telefon. Un helper nativ (de exemplu pentru trackpadul de MacBook) vorbește același protocol, cu `socket.io-client`:
+- **QR.** Pagina principală și pagina probei haptice arată un cod QR cu un link de legare, `/device/#pair=<token>`. Telefonul care îl deschide se leagă singur. Tokenul merge o singură dată, expiră în 10 minute și pagina îl reînnoiește cât timp QR-ul e pe ecran.
+- **Cod.** Dispozitivul afișează un cod de patru caractere, iar omul îl tastează în pagină. Helperul de trackpad se leagă așa; linkul pe care îl afișează (`/haptic/#code=ABCD`) doar tastează codul în locul omului.
+
+O sesiune nouă din același browser păstrează dispozitivul. „Leagă alt dispozitiv” din pagină îl eliberează.
+
+Pagina `web/device/` e un dispozitiv gata făcut pentru telefon. Helperul de trackpad (`helpers/trackpad/`) vorbește același protocol, cu `socket.io-client`. Partea de dispozitiv a protocolului e în `shared/device-channel.js`:
 
 ```js
 import { io } from 'socket.io-client';
+import { VERSION, answerChallenge, generateDeviceKey, publicKeyOf } from './shared/device-channel.js';
 
-const socket = io('http://localhost:3000', {
-  auth: { role: 'device', token: '<cel puțin 32 de caractere aleatoare>', name: 'MacBook' },
+const keys = await generateDeviceKey(); // perechea de chei a dispozitivului; se păstrează între porniri
+let channel = null;
+
+const socket = io('http://127.0.0.1:3000', {
+  auth: { role: 'device', v: VERSION, publicKey: await publicKeyOf(keys), name: 'MacBook' },
+  // haptics: false = nu poate vibra deloc (așa se anunță un iPhone)
 });
-socket.on('device:state', ({ paired, code }) => console.log(paired ? 'legat' : `cod: ${code}`));
-socket.on('probe', ({ probe, type, payload }) => { /* de exemplu haptic / play / { digits } */ });
+// serverul cere dovada cheii private; la prima conectare, și cheia de înscriere
+socket.on('device:challenge', async (challenge, ack) => {
+  channel = await answerChallenge(keys, challenge, process.env.DEVICE_KEY);
+  ack(channel.reply);
+});
+socket.on('device:refused', ({ error }) => console.error(error)); // not_enrolled, bad_enroll_key, bad_proof
+// tot ce trimite serverul după salut vine criptat și se deschide cu numele evenimentului
+socket.on('device:state', async (frame) => {
+  const { paired, code } = await channel.open('device:state', frame);
+  console.log(paired ? 'legat' : `cod: ${code}`);
+  socket.emit('device:ready', {}); // poate reda probele; după fiecare conectare
+});
+socket.on('probe', async (frame) => {
+  const { probe, type, payload } = await channel.open('probe', frame);
+  // haptic / play / { step, of, pattern, windowMs }, cu pattern = [vibrație, pauză, vibrație, …] în ms
+  // haptic / end / {}
+});
 // socket.emit('device:release') desface legătura
+// await socket.emitWithAck('device:pair', token) leagă cu tokenul din QR → { ok } sau { ok: false, error }
 ```
 
-`token` e secretul dispozitivului: cu același token, un dispozitiv deconectat revine în aceeași sesiune.
+Identitatea dispozitivului e cheia lui publică: cu aceeași pereche de chei, un dispozitiv deconectat revine în aceeași sesiune.
+
+Un dispozitiv conectat devine „pregătit” când trimite `device:ready`. Proba haptică pornește doar cu un dispozitiv pregătit (altfel răspunde `device_not_ready`). Telefonul trimite semnalul abia după ce omul atinge „Pregătește vibrațiile”, pentru că browserul nu vibrează fără o atingere. Starea se pierde la deconectare, așa că dispozitivul o trimite din nou la fiecare conectare. Un dispozitiv conectat cu `haptics: false` nu e niciodată pregătit: proba răspunde `device_cannot_vibrate`, iar pagina arată „nu poate vibra”.
+
+## Proba haptică
+
+- Serverul alege un cod de 4 cifre, fiecare între 1 și 5. Dispozitivul primește câte o cifră, ca tipar de vibrații: o pauză de 1,5 s, apoi atâtea pulsuri cât e cifra (130 ms vibrație, 250 ms pauză).
+- Omul apasă în pagină cifra simțită. Abia atunci vine cifra următoare.
+- Fiecare cifră are aceeași fereastră de timp (aproape 13 s), oricare ar fi ea, ca durata să nu trădeze codul.
+- Pe parcurs pagina nu află nimic: nici cifra, nici dacă a nimerit-o. Verdictul vine după ultima cifră: toate corecte înseamnă „Pare om”, altfel „Neclar”, cu numărul de cifre corecte.
+- O cifră corectă care sosește înainte să se termine vibrația ei nu putea fi simțită. Verdictul e atunci „Pare automat”: așa e prins un program care citește canalul dispozitivului și răspunde pe loc.
+- Timpii stau într-un singur loc, `shared/haptic.js`, folosit de server, de telefon și de helper.
+
+### Pe telefon (Android, Chrome)
+
+Telefonul are nevoie de https: browserul își poate ține cheia dispozitivului doar acolo. Pe `http://` din rețeaua locală pagina de dispozitiv spune asta și nu se conectează.
+
+1. Pornește serviciul (`npm run dev`) și un tunel https: `cloudflared tunnel --url http://localhost:3000` (`brew install cloudflared`). Tunelul afișează o adresă de forma `https://….trycloudflare.com`.
+2. O singură dată pe telefon, înscrie-l: deschide în Chrome `https://….trycloudflare.com/device/#key=<cheia de înscriere>`. Cheia apare în terminalul serverului.
+3. Deschide pe calculator pagina principală prin aceeași adresă https și scanează cu telefonul codul QR de la „Dispozitiv” (sau din pagina probei). Telefonul se leagă singur. Fără QR: tastează în pagină codul afișat pe telefon.
+4. Atinge pe telefon „Pregătește vibrațiile”. Trebuie să simți o vibrație scurtă. „Simte un exemplu” redă cifra 2.
+5. Pornește proba. Pe telefon apare doar „Cifra 2 din 4”. Fiecare cifră se poate relua o dată, cu „Simte din nou”.
+
+Pe https telefonul ține și ecranul aprins în timpul probei.
+
+### Pe trackpadul MacBook-ului
+
+```bash
+npm run trackpad                              # serviciul de pe acest calculator
+npm run trackpad -- --open                    # deschide singur pagina probei, cu trackpadul legat
+npm run trackpad -- http://192.168.1.20:3000  # alt server (merge și cu VERIFY_URL)
+HZ=170 LEVEL=100 npm run trackpad             # altă frecvență și altă tărie
+```
+
+1. Pornește serviciul (`npm run dev`), apoi, în alt terminal, helperul.
+2. Helperul afișează un link către pagina probei, de forma `http://localhost:3000/haptic/#code=ABCD`. Deschide-l: trackpadul se leagă singur de pagina aceea (și înlocuiește dispozitivul legat înainte, dacă era unul). Fără link: tastează codul de patru caractere în pagină, la „Dispozitiv”.
+3. Ține un deget pe trackpad și pornește proba. Cifrele se pot apăsa și de la tastatură, cu tastele 1–5.
+
+La prima pornire, helperul compilează playerul (`helpers/trackpad/player.swift`, are nevoie de `swiftc`). Dacă pornești al doilea helper, primul se oprește singur. Implicit vibrația are 150 Hz, la 80%, valorile care s-au simțit bine la teste. Merge doar pe un MacBook cu trackpad Force Touch, pentru că folosește funcții private din macOS.
+
+Cheia trackpadului o ține playerul: în Secure Enclave, când Mac-ul are unul (atunci nu poate fi copiată de pe Mac), altfel într-un fișier. Cu aceeași cheie, helperul repornit revine în aceeași sesiune. Cifrele ajung la helper criptate și doar playerul le deschide, chiar înainte să le redea: partea de Node a helperului nu le vede și nu are ce scrie în terminal.
+
+Prima conectare înscrie trackpadul la server. Când serverul rulează din același folder, helperul găsește singur cheia de înscriere (`data/device-key`). Pentru alt server: `DEVICE_KEY=<cheia> npm run trackpad -- http://…`.
 
 ## API
 
@@ -146,11 +224,14 @@ Toate rutele sunt sub `/api`. Erorile au forma `{ error, message }`.
 | `POST /sessions` | Sesiune nouă. Opțional `{ previous }`, ca să păstreze dispozitivul. |
 | `GET /sessions/:sid` | Starea sesiunii: probe, dispozitiv, verdict. |
 | `POST /sessions/:sid/device` | `{ code }` leagă dispozitivul care afișează codul. |
+| `DELETE /sessions/:sid/device` | Eliberează dispozitivul legat. |
+| `POST /sessions/:sid/pair-link` | Token pentru linkul de legare din QR → `{ token, ttlMs }`. |
 | `POST /sessions/:sid/probes/:probe/start` | Pornește proba → `{ challenge, deadline, attemptsLeft }`. |
 | `POST /sessions/:sid/probes/:probe/submit` | Trimite răspunsul → `{ done, result }` sau `{ done: false, challenge }`. |
 | `POST /sessions/:sid/token` | Un token pentru verdictul sesiunii, o singură dată. Opțional `{ returnUrl }`. |
 | `POST /siteverify` | `{ secret, token }` → `{ success, verdict, probes }`. Pentru serverul unui site. |
 | `GET /info` | Adresele serviciului în rețeaua locală. |
+| `GET /qr?url=…` | QR (SVG) doar pentru pagina de dispozitiv a acestui server, eventual cu `#pair=<token>`. |
 
 ## Cum folosește un site verificarea
 
@@ -172,13 +253,32 @@ Un token e valabil două minute și o singură dată. Serviciul întoarce omul d
 | `DATA_DIR` | `data/` | Unde se salvează traseele și `results.jsonl`. |
 | `SITE_SECRET` | secret de dezvoltare | Secretul comun cu site-urile care cheamă `siteverify`. |
 | `RETURN_ORIGINS` | portul 4000 al acestui calculator | Lista de origini la care serviciul are voie să întoarcă omul, separate prin virgulă. |
-| `DEVICE_KEY` | nesetată | Dacă e setată, se conectează doar dispozitivele care o știu. Telefonul o primește prin `/device/#key=…`. |
+| `DEVICE_KEY` | făcută de server | Cheia de înscriere a dispozitivelor. Nesetată: serverul își face una la prima pornire, o ține în `data/device-key` și o afișează în terminal. Setată: cel puțin 16 caractere aleatoare. |
+| `DEVICE_FREE_RUNS` | `5` | Câte probe pot porni la rând pe un dispozitiv fără un „Pare om” până începe pauza (30 s, apoi dublu de fiecare dată, cel mult o oră). Pentru un demo cu multe încercări ratate intenționat, puneți o valoare mare. |
 | `SESSION_TTL_MS` | 30 de minute | Cât trăiește o sesiune. |
 | `SESSIONS_PER_MINUTE` | `300` | Limita de sesiuni noi pe adresă IP. |
 | `SITE_PORT`, `VERIFY_URL`, `VERIFY_PUBLIC_URL` | `4000`, `http://localhost:3000`, aceeași gazdă | Doar pentru site-ul de test. |
 
+## Securitate
+
+Proba haptică ține doar dacă cifrele ajung la un om care le simte și la nimeni altcineva. Pagina nu le primește niciodată, deci nu are ce ascunde: codul ei poate fi citit de oricine. Tot ce contează e drumul de la server la dispozitiv.
+
+- **Cine e dispozitiv.** Fiecare dispozitiv are o pereche de chei P-256 și dovedește la fiecare conectare că are cheia privată. Serverul primește doar chei înscrise (`data/devices.json`). Înscrierea cere cheia de înscriere, care apare numai în terminalul serverului și în `data/device-key`. Un program care doar vorbește cu serverul, sau un agent care controlează browserul, nu o are, deci nu poate primi cifre.
+- **Ce se vede pe rețea.** Cifrele pleacă criptate pentru cheia dispozitivului (ECDH, HKDF, AES-256-GCM), cu chei noi la fiecare conectare. Toate cadrele au aceeași lungime, oricare ar fi cifra. Codul de legare al dispozitivului pleacă la fel, criptat, deci cine ascultă nu poate lega dispozitivul altcuiva de sesiunea lui. Cheia de înscriere nu circulă: dispozitivul trimite doar o dovadă legată de conexiunea lui.
+- **Trackpadul.** Cadrul e deschis în playerul nativ, lângă motor. Cheia privată stă în Secure Enclave.
+- **Ghicitul.** Patru cifre între 1 și 5 înseamnă o șansă din 625. Fiecare sesiune are trei încercări, iar după cinci probe la rând fără un „Pare om” dispozitivul intră în pauze tot mai lungi, oricâte sesiuni noi ar porni programul.
+- **Scoaterea unui dispozitiv.** Șterge intrarea lui din `data/devices.json`. La următoarea conectare e refuzat, fără repornire.
+
+Atacurile acestea sunt jucate în `test/security.test.js` și `test/trackpad.test.js`.
+
 ## Limite cunoscute
 
-- Fără `DEVICE_KEY`, oricine poate deschide `/device/` și se poate da drept dispozitiv, inclusiv un agent care controlează browserul. Pentru demo setați cheia.
-- Sesiunile, dispozitivele și tokenurile stau în memorie. O repornire a serverului le șterge.
-- Cu `/device/?debug`, pagina de dispozitiv afișează mesajele primite, deci și codul. E doar pentru dezvoltare.
+- Un program care rulează pe Mac-ul cu helperul, cu drepturile utilizatorului (de exemplu un agent cu acces la terminal), poate citi cheia de înscriere din `data/`, poate folosi cheia trackpadului prin Secure Enclave sau poate asculta trackpadul cu microfonul. Criptarea apără drumul până la dispozitiv, nu dispozitivul de propriul lui stăpân.
+- Un browser înscris ca dispozitiv (pentru dezvoltare, cu `#key=…`) primește cifrele ca orice dispozitiv, iar cu `?debug` le și afișează. Un agent care conduce acel browser le poate citi. Scoateți-l din `data/devices.json` înainte de un demo.
+- Un om care simte vibrațiile și dictează cifrele unui program trece proba. Nicio verificare de acest fel nu oprește asta.
+- Momentele mesajelor rămân vizibile pe rețea. Omul răspunde după ce se termină vibrația, iar vibrația durează cât cifra, deci cine cronometrează mesajele poate deduce fiecare cifră după ce a fost deja răspunsă. Codul nu mai folosește atunci la nimic: fiecare probă are altul.
+- Dispozitivul nu verifică serverul cu care vorbește. Cine se dă drept server, sau stă între dispozitiv și server pe `http://`, îl poate face să vibreze ce vrea el, dar nu poate citi cifrele serverului adevărat.
+- Sesiunile și tokenurile stau în memorie. O repornire a serverului le șterge. Dispozitivele înscrise rămân.
+- iPhone nu poate vibra din browser. Niciun browser de pe iPhone (Safari, Chrome) nu are `navigator.vibrate`, iar trucul cu checkbox-ul din iOS 18 a fost închis în iOS 26.5. Pagina de dispozitiv o spune de la început, iar pagina principală arată „nu poate vibra”. Folosiți un telefon Android sau trackpadul.
+- Pe `http://` din rețeaua locală, telefonul nu poate ține ecranul aprins. Dacă ecranul se stinge, vibrația se oprește. Folosiți tunelul (https) sau măriți timpul de stingere a ecranului.
+- Un microfon aflat lângă telefon poate auzi vibrațiile. Telefonul se ține în mână, nu pe masă.

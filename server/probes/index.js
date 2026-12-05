@@ -23,6 +23,7 @@ import haptic from './haptic.js';
 // ctx:
 //   secret                       obiect gol la pornire; rămâne pe server până la final
 //   attempt                      a câta pornire e (de la 1)
+//   now()                        ceasul serverului in ms (in teste poate fi fals)
 //   sendToDevice(type, payload)  mesaj către dispozitivul legat; întoarce false dacă lipsește
 //   sendToPage(type, payload)    mesaj către pagină
 //   save(record)                 scrie un fișier în data/<id>/ și îi întoarce calea

@@ -446,6 +446,62 @@ code,
   transform: translate(-50%, -50%);
 }
 
+/* Proba haptica: tastele 1-5 si timpul ramas pentru o cifra. */
+.keys {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+  width: 100%;
+  max-width: 420px;
+}
+
+.btn.key {
+  min-height: 64px;
+  padding: 0;
+  font: 700 1.6rem var(--mono);
+}
+
+/* Se goleste liniar, la fel pentru orice cifra: nu tradeaza nimic despre vibratii. */
+.timebar {
+  width: 100%;
+  max-width: 420px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.timebar > span {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  transform-origin: left;
+  animation: drain linear forwards;
+}
+
+@keyframes drain {
+  from {
+    transform: scaleX(1);
+  }
+
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* QR pentru pagina de dispozitiv: fundal alb, ca sa se scaneze usor. */
+.qr {
+  display: block;
+  padding: 6px;
+  background: #fff;
+  border-radius: 10px;
+}
+
+.qr-hint {
+  max-width: 22em;
+}
+
 /* ── Pagina de dispozitiv ──────────────────────────────────────────────── */
 
 .device-code {

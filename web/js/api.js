@@ -60,6 +60,12 @@ export async function newSession() {
 
 export const pairDevice = (code) => call('POST', sessionRoute('/device'), { code });
 
+/** Desface dispozitivul legat, ca sa poata fi legat altul. */
+export const releaseDevice = () => call('DELETE', sessionRoute('/device'));
+
+/** → { token, ttlMs }: tokenul din QR, cu care telefonul se leaga singur. */
+export const createPairLink = () => call('POST', sessionRoute('/pair-link'));
+
 /** Tokenul pe care pagina îl duce site-ului care a cerut verificarea. */
 export const issueToken = (returnUrl) => call('POST', sessionRoute('/token'), { returnUrl });
 

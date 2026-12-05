@@ -23,6 +23,7 @@ export function createRunner({ probes, devices, store, config }) {
     return {
       attempt: state.attempts,
       secret: run.secret,
+      now,
       sendToDevice: (type, payload) => devices.sendToDevice(session, message(type, payload)),
       sendToPage: (type, payload) => devices.sendToPage(session, message(type, payload)),
       save: (record) => store.save(probe.id, record),
@@ -46,8 +47,29 @@ export function createRunner({ probes, devices, store, config }) {
     if (state.attempts >= probe.maxAttempts) {
       throw new HttpError(429, 'no_attempts_left', 'Nu mai ai încercări la proba asta.');
     }
-    if (probe.needsDevice && !devices.isReady(session)) {
-      throw new HttpError(409, 'device_required', 'Leagă mai întâi un dispozitiv, din pagina principală.');
+    if (probe.needsDevice) {
+      const device = devices.describe(session);
+      if (!device?.connected) {
+        throw new HttpError(409, 'device_required', 'Leagă mai întâi un dispozitiv: scanează codul QR cu telefonul.');
+      }
+      // conectat, dar inca nu poate reda proba: browserul nu vibreaza deloc (iPhone)
+      // sau omul nu a atins inca ecranul
+      if (!device.haptics) {
+        throw new HttpError(
+          409,
+          'device_cannot_vibrate',
+          'Dispozitivul legat nu poate vibra (pe iPhone, niciun browser nu poate). Leagă un telefon Android sau pornește helperul de trackpad.',
+        );
+      }
+      if (!device.ready) {
+        throw new HttpError(409, 'device_not_ready', 'Dispozitivul nu e pregătit. Pe telefon, atinge „Pregătește vibrațiile”.');
+      }
+      // prea multe probe la rand fara un "human": cine ghiceste asteapta tot mai mult
+      const waitMs = devices.cooldownMs(session);
+      if (waitMs > 0) {
+        const wait = waitMs >= 90_000 ? `${Math.ceil(waitMs / 60_000)} min` : `${Math.ceil(waitMs / 1000)} s`;
+        throw new HttpError(429, 'device_cooldown', `Prea multe probe nereușite pe dispozitivul acesta. Mai încearcă peste ${wait}.`);
+      }
     }
 
     // O pornire costă o încercare, chiar dacă proba e abandonată: altfel ar putea fi
@@ -57,6 +79,7 @@ export function createRunner({ probes, devices, store, config }) {
     state.run = run;
     try {
       const challenge = await probe.start(contextFor(session, probe, state, run));
+      if (probe.needsDevice) devices.runStarted(session);
       return {
         challenge: challenge ?? {},
         deadline: run.deadline,
@@ -96,6 +119,7 @@ export function createRunner({ probes, devices, store, config }) {
     const result = { ...checkResult(probe, outcome?.result), at: now() };
     state.run = null; // secretul dispare odată cu proba: un răspuns, o singură dată
     state.result = result;
+    if (probe.needsDevice && result.verdict === 'human') devices.runPassed(session);
     store
       .logResult({
         at: new Date(result.at).toISOString(),

@@ -11,10 +11,12 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "site": "node demo-site/server.js",
+    "trackpad": "node helpers/trackpad/trackpad.js",
     "test": "node --test \"test/**/*.test.js\""
   },
   "dependencies": {
     "express": "^5.3.0",
+    "qrcode-generator": "^2.0.4",
     "socket.io": "^4.8.4"
   },
   "devDependencies": {

@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { lanAddresses } from './config.js';
 import { HttpError } from './errors.js';
+import { qrSvg } from './qr.js';
 
 /** Cel mult `perMinute` chemări pe minut pentru fiecare cheie. */
 function createLimiter(perMinute, now) {
@@ -31,6 +32,7 @@ function sameSecret(given, expected) {
 export function createRoutes({ config, probes, sessions, devices, runner, tokens }) {
   const router = Router();
   const allowSession = createLimiter(config.sessionsPerMinute, config.now);
+  const allowPair = createLimiter(config.pairsPerMinute, config.now);
 
   function sessionOf(request) {
     const session = sessions.get(request.params.sid);
@@ -68,6 +70,26 @@ export function createRoutes({ config, probes, sessions, devices, runner, tokens
     response.json({ lanUrls: lanAddresses().map((address) => `http://${address}:${port}`) });
   });
 
+  // QR doar pentru pagina de dispozitiv a acestui server, eventual cu tokenul de legare,
+  // ca sa nu devina un generator de QR pentru orice.
+  router.get('/qr', (request, response) => {
+    const raw = request.query.url;
+    const url = typeof raw === 'string' && raw.length <= 300 && URL.canParse(raw) ? new URL(raw) : null;
+    const port = request.socket.localPort;
+    const hosts = [request.headers.host, ...lanAddresses().map((address) => `${address}:${port}`)];
+    const ok =
+      url !== null &&
+      ['http:', 'https:'].includes(url.protocol) &&
+      hosts.includes(url.host) &&
+      !url.username &&
+      !url.password &&
+      url.pathname === '/device/' &&
+      url.search === '' &&
+      /^(#pair=[\w-]{16,64})?$/.test(url.hash);
+    if (!ok) throw new HttpError(400, 'bad_url', 'Codul QR se face doar pentru pagina de dispozitiv a acestui server.');
+    response.type('image/svg+xml').send(qrSvg(url.href));
+  });
+
   // ── Sesiuni ────────────────────────────────────────────────────────────────
 
   router.post('/sessions', (request, response) => {
@@ -97,7 +119,23 @@ export function createRoutes({ config, probes, sessions, devices, runner, tokens
 
   router.post('/sessions/:sid/device', (request, response) => {
     const session = sessionOf(request);
+    // codul are doar patru caractere: fara limita, ar putea fi ghicit din multe sesiuni
+    if (!allowPair(request.ip)) {
+      throw new HttpError(429, 'too_many_pair_tries', 'Prea multe coduri încercate. Încearcă puțin mai târziu.');
+    }
     devices.pair(session, request.body?.code);
+    response.json(runner.describe(session));
+  });
+
+  // link de legare pentru QR: telefonul care il deschide se leaga direct, fara cod
+  router.post('/sessions/:sid/pair-link', (request, response) => {
+    response.status(201).json(devices.pairLink(sessionOf(request)));
+  });
+
+  // pagina renunta la dispozitiv, de exemplu ca sa lege telefonul in locul altuia
+  router.delete('/sessions/:sid/device', (request, response) => {
+    const session = sessionOf(request);
+    devices.release(session);
     response.json(runner.describe(session));
   });
 
