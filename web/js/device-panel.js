@@ -103,7 +103,7 @@ function pairForm(address, onSession) {
     el('button', { class: 'btn primary', type: 'submit', text: 'Leagă' }),
   );
 
-  const parts = [el('p', { text: 'Proba haptică trimite cifrele prin vibrații unui al doilea dispozitiv, nu paginii acesteia.' })];
+  const parts = [el('p', { text: 'Probele fizice trimit cifrele dispozitivului legat printr-un canal criptat, nu acestei pagini.' })];
   // telefonul isi tine cheia doar pe https: fara https, fara QR
   if (new URL(address).protocol !== 'https:') {
     parts.push(
@@ -135,6 +135,7 @@ function pairForm(address, onSession) {
       el('code', { text: 'npm run trackpad' }),
       ' în terminal și deschide linkul afișat acolo.',
     ),
+    el('p', { class: 'muted' }, 'Pentru verificarea prin lumină pe acest calculator nu este necesar un telefon sau un cod QR.'),
     el(
       'p',
       { class: 'muted' },
@@ -151,7 +152,10 @@ function deviceState(device, onSession) {
   // conectat nu inseamna inca pregatit: telefonul vibreaza abia dupa o atingere
   let status = 'deconectat';
   let hint = 'Dispozitivul nu mai răspunde. Redeschide pagina lui (sau repornește helperul) ori leagă alt dispozitiv.';
-  if (device.connected && !device.haptics) {
+  if (device.connected && device.brightness) {
+    status = device.ready ? 'pregătit' : 'conectat';
+    hint = 'Helper pentru luminozitatea fizică. Alege Verificare prin lumină din lista probelor.';
+  } else if (device.connected && !device.haptics) {
     status = 'nu poate vibra';
     hint = 'Browserul de pe dispozitivul acesta nu poate vibra (pe iPhone, niciunul nu poate). Leagă un telefon Android sau pornește helperul de trackpad (npm run trackpad).';
   } else if (device.connected && device.ready) {
@@ -179,7 +183,7 @@ function deviceState(device, onSession) {
 export function devicePanel(container, { address, onSession }) {
   return (session) => {
     const device = session.device;
-    const state = device ? `${device.name}|${device.connected}|${device.ready}|${device.haptics}` : 'none';
+    const state = device ? `${device.name}|${device.connected}|${device.ready}|${device.haptics}|${Boolean(device.brightness)}` : 'none';
     // nu redesenam daca nu s-a schimbat nimic: s-ar pierde ce a tastat omul (si QR-ul)
     if (container.dataset.state === state) return;
     container.dataset.state = state;

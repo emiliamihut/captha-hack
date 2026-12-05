@@ -1,5 +1,6 @@
 import ecou from './ecou.js';
 import haptic from './haptic.js';
+import brightness from './brightness.js';
 
 // Contractul unei probe. Serverul comun se ocupă de sesiuni, încercări, termen-limită,
 // dispozitiv și verdictul sesiunii; proba spune doar ce cere și cum judecă răspunsul.
@@ -28,4 +29,4 @@ import haptic from './haptic.js';
 //   sendToPage(type, payload)    mesaj către pagină
 //   save(record)                 scrie un fișier în data/<id>/ și îi întoarce calea
 
-export const probes = new Map([haptic, ecou].map((probe) => [probe.id, probe]));
+export const probes = new Map([haptic, ecou, brightness].map((probe) => [probe.id, probe]));

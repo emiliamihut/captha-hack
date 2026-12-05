@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { boot } from './helpers.js';
+test('brightness lease and cancellation are tied to the active run', async t => {
+  const app = await boot(t);
+  const sid = (await app.session()).id;
+  const base = `/sessions/${sid}/probes/brightness`;
+  const device = await app.device({brightness:true,haptics:false});
+  await app.api('POST', `/sessions/${sid}/device`, {code:device.code});
+  const start = await app.api('POST', `${base}/start`);
+  assert.equal(start.status,200);
+  const id = start.body.challenge.playId;
+  assert.equal((await device.messages.next()).payload.id,id);
+  const control = (action, id) => fetch(app.url + '/api' + base + '/control', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,id})});
+  assert.equal((await control('cancel','stale')).status,204);
+  assert.equal((await control('lease',id)).status,204);
+  assert.deepEqual(await device.messages.next(),{probe:'brightness',type:'lease',payload:{id}});
+  assert.equal((await control('cancel',id)).status,204);
+  assert.deepEqual(await device.messages.next(),{probe:'brightness',type:'cancel',payload:{id}});
+  assert.equal((await app.api('POST', `${base}/submit`, {digit:1})).body.error,'no_active_run');
+});

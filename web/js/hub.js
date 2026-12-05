@@ -35,7 +35,7 @@ function probeCard(probe) {
 
   const action =
     probe.attemptsLeft > 0
-      ? el('a', { class: done ? 'btn' : 'btn primary', href: `/${probe.id}/`, text: done ? 'Reia proba' : 'Începe' })
+      ? el('a', { class: done ? 'btn' : 'btn primary', href: `/${probe.id}/`, text: done ? 'Reia proba' : probe.id === 'brightness' ? 'Verificare prin lumină' : 'Începe' })
       : null;
 
   return el(

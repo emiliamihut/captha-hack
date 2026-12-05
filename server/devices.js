@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from 'node:crypto';
+import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { VERSION } from '../shared/device-channel.js';
 import { createHandshake, parsePublicKey } from './channel.js';
 import { HttpError } from './errors.js';
@@ -133,6 +133,9 @@ export function createDevices({ io, sessions, enrollment, config }) {
     device.socket = socket;
     device.name = name;
     device.haptics = socket.data.haptics;
+    device.brightness = socket.data.brightness;
+    device.localBrightness = socket.data.localBrightness === true;
+    device.brightnessRun = null;
     device.ready = false; // conexiune noua: asteptam din nou 'device:ready'
     previous?.disconnect(true);
 
@@ -154,8 +157,14 @@ export function createDevices({ io, sessions, enrollment, config }) {
       const ack = args.at(-1);
       if (typeof ack === 'function') ack(true);
     });
+    socket.on('device:brightness-complete', (msg) => {
+      if (device.socket !== socket || !device.brightness || device.brightnessRun?.id !== msg?.id || device.brightnessRun?.status !== 'pending') return;
+      device.brightnessRun.status = msg.ok === true ? 'ok' : 'failed';
+      device.brightnessRun.completedAt = config.now();
+    });
     socket.on('disconnect', () => {
       if (device.socket !== socket) return;
+      device.brightnessRun = null;
       device.socket = null;
       device.ready = false;
       // Legătura rămâne, ca un telefon care a adormit să poată reveni în aceeași sesiune.
@@ -228,7 +237,12 @@ export function createDevices({ io, sessions, enrollment, config }) {
       socket.data.key = key;
       socket.data.deviceId = key.id;
       socket.data.name = cleanName(auth.name);
-      socket.data.haptics = auth.haptics !== false; // helperii care nu spun nimic pot vibra
+      socket.data.brightness = auth.brightness === true;
+      // Only the helper spawned by our local launcher knows this per-launch token.
+      const token = process.env.BRIGHTNESS_LOCAL_TOKEN;
+      const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(socket.handshake.address);
+      socket.data.localBrightness = Boolean(socket.data.brightness && loopback && token && /^[a-f0-9]{64}$/.test(token) && typeof auth.localToken === 'string' && /^[a-f0-9]{64}$/.test(auth.localToken) && timingSafeEqual(Buffer.from(token, 'hex'), Buffer.from(auth.localToken, 'hex')));
+      socket.data.haptics = !socket.data.brightness && auth.haptics !== false; // helperii care nu spun nimic pot vibra
       return next();
     }
     return next(new Error('bad_role'));
@@ -291,13 +305,43 @@ export function createDevices({ io, sessions, enrollment, config }) {
       const device = devices.get(session.deviceId);
       if (!device) return null;
       const connected = device.socket !== null;
-      return { name: device.name, connected, ready: connected && device.ready, haptics: device.haptics };
+      return { name: device.name, connected, ready: connected && device.ready, haptics: device.haptics, ...(device.brightness ? { brightness: true } : {}) };
     },
 
     /** Întoarce false dacă sesiunea nu are un dispozitiv conectat. */
+    autoPairBrightness(session) {
+      const candidates = [...devices.values()].filter(d => d.localBrightness && d.brightness && d.socket && d.ready);
+      if (candidates.length !== 1) throw new HttpError(409, 'brightness_local_unavailable', 'Helperul local nu este pregătit. Verifică terminalul npm run dev și suportul ecranului.');
+      const target = candidates[0];
+      if (target.sessionId === session.id && session.deviceId === target.id) return;
+      if (target.brightnessRun?.status === 'pending') throw new HttpError(409, 'brightness_local_busy', 'Helperul redă deja o secvență.');
+      const previousSession = sessions.get(target.sessionId);
+      const previousRun = previousSession?.probes.get('brightness')?.run;
+      if (previousRun && previousRun.deadline > config.now()) throw new HttpError(409, 'brightness_local_busy', 'O altă verificare prin lumină este încă activă.');
+      const old = devices.get(session.deviceId);
+      const oldRun = session.probes.get('haptic')?.run;
+      if (old && oldRun && oldRun.deadline > config.now()) throw new HttpError(409, 'brightness_local_busy', 'Încheie mai întâi proba haptică activă.');
+      if (old) unbind(old);
+      unbind(target);
+      bind(target, session);
+    },
+
+    brightnessPlayback(session, id, completedBy = Infinity) {
+      const d = devices.get(session.deviceId);
+      const run = d?.brightnessRun;
+      if (!d?.socket || run?.id !== id || run?.sessionId !== session.id) return 'lost';
+      if (run.completedAt > completedBy) return 'failed';
+      return run.status;
+    },
+
     sendToDevice(session, message) {
-      const socket = devices.get(session.deviceId)?.socket;
+      const device = devices.get(session.deviceId);
+      const socket = device?.socket;
       if (!socket) return false;
+      if (message.probe === 'brightness' && message.type === 'play') {
+        if (!device.brightness || !device.ready || device.brightnessRun?.status === 'pending') return false;
+        device.brightnessRun = { id: message.payload.id, sessionId: session.id, status: 'pending' };
+      }
       socket.emit('probe', socket.data.seal('probe', message)); // criptat: doar dispozitivul il poate citi
       return true;
     },
