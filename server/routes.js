@@ -18,6 +18,11 @@ function createLimiter(perMinute, now) {
   };
 }
 
+function isLocalDemo(request) {
+  const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.socket.remoteAddress);
+  return local && process.env.NODE_ENV !== 'production';
+}
+
 function sameSecret(given, expected) {
   const digest = (text) => createHash('sha256').update(text).digest();
   return typeof given === 'string' && timingSafeEqual(digest(given), digest(expected));
@@ -80,6 +85,16 @@ export function createRoutes({ config, probes, sessions, devices, runner, tokens
     response.json(runner.describe(sessionOf(request)));
   });
 
+  router.post('/sessions/:sid/probes/ecou/refresh', (request, response) => {
+    const session = sessionOf(request);
+    if (isLocalDemo(request)) {
+      const state = session.probes.get('ecou');
+      if (state) state.run = null; // O analiză deja pornită nu mai poate actualiza runda nouă.
+      session.probes.delete('ecou');
+    }
+    response.json(runner.describe(session));
+  });
+
   router.post('/sessions/:sid/device', (request, response) => {
     const session = sessionOf(request);
     devices.pair(session, request.body?.code);
@@ -93,7 +108,8 @@ export function createRoutes({ config, probes, sessions, devices, runner, tokens
   });
 
   router.post('/sessions/:sid/probes/:probe/submit', async (request, response) => {
-    response.json(await runner.submit(sessionOf(request), probeOf(request), request.body ?? {}));
+    const showPreview = isLocalDemo(request);
+    response.json(await runner.submit(sessionOf(request), probeOf(request), request.body ?? {}, showPreview));
   });
 
   // ── Pentru site-urile care folosesc verificarea ────────────────────────────
