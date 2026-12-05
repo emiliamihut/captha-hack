@@ -8,8 +8,8 @@ from .pressure import pressure_metrics
 from .correlations import cross_metrics
 from .classifier import classify
 from .model_score import timed_score
-from .spatial_score import observed_outline, ideal_comparison, spatial_summary, speed_variability
-from .preprocessing import validate_points, large_gaps
+from .spatial_score import observed_outline, ideal_comparison, memory_summary, speed_variability
+from .preprocessing import validate_points, large_gaps, prepare
 
 
 def analyze(session, reference=None):
@@ -26,14 +26,15 @@ def analyze(session, reference=None):
     outlines = [observed_outline(p) for p in (a,b)]
     spatial = {'ideals':[ideal_comparison(xy, shape) for xy in outlines], 'memory':None,
                'speed_variability':speed_variability(a,b)}
-    if all(xy is not None for xy in outlines):
-        spatial['memory'] = spatial_summary(*(xy-xy[0] for xy in outlines))
     gaps = [np.any(large_gaps(np.diff(validate_points(x['points'], allow_gaps=True)[:,2]))) for x in attempts]
     if any(gaps):
         # Only the observed timestamps are comparable across a recording interruption.
         scores = [timed_score(p, shape, None) for p in (a,b)]
         return {'verdict':'unclear','score':None,'calibrated':False,'shape':shape,'device':device,
                 'metrics':{'timed_model':scores,'sampling_gap':True,'spatial':spatial}}
+    # Compare identical arc-length samples in original canvas coordinates.
+    # Do not compress an interrupted trace into an apparently complete one.
+    spatial['memory'] = memory_summary(prepare(a)[1], prepare(b)[1])
     pair = compare_attempts(a,b)
     metrics = {'spatial':spatial,'pair':pair,'geometry':[shape_metrics(x['points'],shape) for x in attempts],
                'motion':[motion_metrics(x['points']) for x in attempts],
