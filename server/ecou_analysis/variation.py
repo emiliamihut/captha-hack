@@ -4,7 +4,7 @@ from scipy.stats import skew, kurtosis
 from .alignment import temporal_alignment
 from .preprocessing import prepare, scale_of, recorded_length
 from .statistics_utils import correlation
-from .spatial_score import rms_radius
+from .spatial_score import memory_summary
 
 
 def compare_attempts(first, second):
@@ -21,7 +21,9 @@ def compare_attempts(first, second):
     rotation = u@correction@vt
     factor = float(np.sum((bc@rotation)*ac)/np.sum(bc**2))
     residual = (ac-factor*(bc@rotation))/scale
-    rough = np.mean(np.linalg.norm(np.diff(residual, n=2, axis=0), axis=1))
+    rough = np.mean(np.linalg.norm(np.diff(delta, n=2, axis=0), axis=1))
+    aligned_rough = np.mean(np.linalg.norm(np.diff(residual, n=2, axis=0), axis=1))
+    spatial = memory_summary(a, b)
     da, db = np.ptp(raw_a[:, 2]), np.ptp(raw_b[:, 2])
     start_errors = np.linalg.norm(delta - delta[0], axis=1)
     start_rmse = float(np.sqrt(np.mean(start_errors**2)))
@@ -47,12 +49,16 @@ def compare_attempts(first, second):
         'start_rmse': start_rmse,
         'reference_length_px': reference_length,
         'rmse_fraction_of_length': relative_rmse,
-        'similarity_100': 100/(1+start_rmse*scale/((rms_radius(a)+rms_radius(b))/2)),
+        'similarity_100': spatial["score"],
+        'rmse_px': spatial["rmse_px"],
+        'start_offset_px': spatial["start_offset_px"],
+        'start_relative_score': spatial["start_relative_score"],
         'temporal': temporal_alignment(raw_a,raw_b,scale),
         'mean_error': float(errors.mean()), 'max_error': float(errors.max()),
         'error_std': float(errors.std()), 'error_variance': float(errors.var()),
         'error_growth': float(np.polyfit(progress, errors, 1)[0]),
         'roughness': float(rough),
+        'aligned_roughness': float(aligned_rough),
         'aligned_error': float(np.linalg.norm(residual, axis=1).mean()),
         'scale_ratio': float(scale_of(b)/scale_of(a)),
         'rotation_rad': float(np.arctan2(rotation[0,1], rotation[0,0])),

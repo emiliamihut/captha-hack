@@ -5,7 +5,8 @@ No hard verdict from unusual motion. Uncalibrated or outlying samples abstain.
 import numpy as np
 
 # Weak/correlated signals are deliberately not counted multiple times.
-FEATURES = ('pair.mean_error','pair.error_growth','pair.roughness','pair.aligned_error',
+REFERENCE_VERSION = 2
+FEATURES = ('pair.mean_error','pair.error_growth','pair.roughness','pair.error_autocorrelation',
             'pair.duration_ratio','motion.speed_cv','motion.speed_curvature_corr',
             'timing.event_interval_cv','cross.speed_profile_corr','cross.speed_error_corr',
             'pressure.std','pressure.speed_corr','pressure.curvature_corr')
@@ -22,6 +23,9 @@ def features(metrics):
 
 
 def classify(metrics, shape, device, reference=None):
+    # Version 1 used aligned roughness and a different feature set.
+    if (reference or {}).get('version') != REFERENCE_VERSION:
+        reference = None
     group = (reference or {}).get('groups',{}).get(f'{shape}:{device}',{})
     bands = group.get('bands',{})
     current = features(metrics)
