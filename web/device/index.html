@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dispozitiv · Ești uman?</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/css/base.css">
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand"><span class="dot" aria-hidden="true"></span>Ești uman?</span>
+    <span id="connection" class="status muted small" data-on="false">se conectează</span>
+  </header>
+
+  <main class="page narrow">
+    <p id="error" class="notice error" role="alert" hidden></p>
+
+    <section id="unpaired" class="card" hidden>
+      <h2>Codul acestui dispozitiv</h2>
+      <p id="code" class="device-code" aria-live="polite"></p>
+      <p class="muted">Tastează-l în pagina de verificare, la „Dispozitiv”.</p>
+    </section>
+
+    <section id="paired" class="card" hidden>
+      <h2>Dispozitiv legat</h2>
+      <p>Ține-l în mână. Codul probei ajunge aici, nu pe ecranul calculatorului.</p>
+      <button id="release" class="btn" type="button">Eliberează dispozitivul</button>
+    </section>
+
+    <section id="debug" class="card" hidden>
+      <h2>Mesaje primite</h2>
+      <ul id="log" class="log"></ul>
+    </section>
+  </main>
+
+  <script type="module" src="./device.js"></script>
+</body>
+</html>

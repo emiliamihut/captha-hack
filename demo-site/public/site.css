@@ -1,0 +1,141 @@
+/* Site-ul de test arată intenționat altfel decât serviciul de verificare: e alt site. */
+
+:root {
+  --ink: #1f2430;
+  --muted: #666f80;
+  --paper: #f6f1e7;
+  --card: #fffdf8;
+  --line: #ddd4c2;
+  --accent: #1f5f4a;
+  --bad: #a8322d;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px/1.6 Georgia, "Times New Roman", serif;
+}
+
+main {
+  display: grid;
+  gap: 28px;
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 48px 20px 72px;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 2.4rem;
+  line-height: 1.15;
+}
+
+h2 {
+  font-size: 1.2rem;
+}
+
+.kicker {
+  color: var(--accent);
+  font: 600 0.8rem/1 system-ui, sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.lead {
+  color: var(--muted);
+}
+
+header,
+form,
+section {
+  display: grid;
+  gap: 12px;
+}
+
+form {
+  padding: 22px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+label {
+  display: grid;
+  gap: 6px;
+  font: 600 0.9rem/1.3 system-ui, sans-serif;
+}
+
+input,
+textarea {
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  font: 1rem/1.5 Georgia, serif;
+}
+
+button {
+  justify-self: start;
+  min-height: 44px;
+  padding: 0 18px;
+  background: var(--accent);
+  border: 0;
+  border-radius: 6px;
+  color: #fff;
+  font: 600 1rem system-ui, sans-serif;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#status {
+  min-height: 1.6em;
+  font: 0.95rem/1.6 system-ui, sans-serif;
+}
+
+#status[data-kind="ok"] {
+  color: var(--accent);
+}
+
+#status[data-kind="bad"] {
+  color: var(--bad);
+}
+
+ul {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+li {
+  padding: 14px 18px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+li .who {
+  color: var(--muted);
+  font: 0.85rem/1.6 system-ui, sans-serif;
+}
+
+.empty {
+  color: var(--muted);
+  font-style: italic;
+}

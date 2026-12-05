@@ -1,0 +1,400 @@
+/* Stilul comun al tuturor paginilor. Culorile și dimensiunile se schimbă din :root. */
+
+:root {
+  color-scheme: dark;
+  --bg: #0b0d12;
+  --surface: #141925;
+  --raised: #1c2333;
+  --line: #2a3246;
+  --text: #eceff5;
+  --muted: #98a1b5;
+  --gold: #f2b73f;
+  --gold-ink: #231a02;
+  --human: #55d691;
+  --unclear: #9db1d6;
+  --bot: #f47f7f;
+  --radius: 14px;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: radial-gradient(1100px 460px at 50% -180px, #1d2538 0%, transparent 70%), var(--bg);
+  background-repeat: no-repeat;
+  color: var(--text);
+  font: 16px/1.55 var(--sans);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: clamp(2rem, 6vw, 3.1rem);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+}
+
+h2 {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+h3 {
+  font-size: 1.15rem;
+  line-height: 1.3;
+}
+
+a {
+  color: var(--gold);
+}
+
+:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+
+/* ── Structura paginii ─────────────────────────────────────────────────── */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 0 0 rgb(242 183 63 / 55%);
+  animation: pulse 2.4s ease-out infinite;
+}
+
+@keyframes pulse {
+  70%,
+  100% {
+    box-shadow: 0 0 0 12px rgb(242 183 63 / 0%);
+  }
+}
+
+.back {
+  color: var(--muted);
+  font-size: 0.95rem;
+  text-decoration: none;
+}
+
+.back:hover {
+  color: var(--text);
+}
+
+.page {
+  display: grid;
+  gap: 32px;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 24px 20px 72px;
+}
+
+.page.narrow {
+  max-width: 640px;
+}
+
+.hero {
+  display: grid;
+  gap: 14px;
+  padding: 24px 0 8px;
+}
+
+.lead {
+  max-width: 36em;
+  color: var(--muted);
+  font-size: 1.1rem;
+}
+
+.section {
+  display: grid;
+  gap: 14px;
+}
+
+.grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.stack {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.row.spread {
+  justify-content: space-between;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.small {
+  font-size: 0.875rem;
+}
+
+/* ── Componente ────────────────────────────────────────────────────────── */
+
+.card {
+  display: grid;
+  gap: 14px;
+  padding: 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.card.probe {
+  grid-template-rows: auto 1fr auto;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, transform 0.05s;
+}
+
+.btn:hover {
+  border-color: var(--muted);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn.primary {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--gold-ink);
+}
+
+.btn.primary:hover {
+  background: #f7c55e;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge[data-verdict="human"] {
+  border-color: rgb(85 214 145 / 45%);
+  background: rgb(85 214 145 / 12%);
+  color: var(--human);
+}
+
+.badge[data-verdict="unclear"] {
+  border-color: rgb(157 177 214 / 45%);
+  background: rgb(157 177 214 / 12%);
+  color: var(--unclear);
+}
+
+.badge[data-verdict="bot"] {
+  border-color: rgb(244 127 127 / 45%);
+  background: rgb(244 127 127 / 12%);
+  color: var(--bot);
+}
+
+.badge.large {
+  padding: 8px 18px;
+  font-size: 1.05rem;
+}
+
+.field {
+  min-height: 44px;
+  padding: 0 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  font: inherit;
+}
+
+.field.code {
+  width: 9.5em;
+  font: 600 1.35rem var(--mono);
+  letter-spacing: 0.35em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.field::placeholder {
+  color: #5b6478;
+  letter-spacing: normal;
+}
+
+.notice {
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--gold);
+  border-radius: 10px;
+}
+
+.notice.error {
+  border-left-color: var(--bot);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.status[data-on="true"]::before {
+  background: var(--human);
+}
+
+code,
+.mono {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+
+/* ── Paginile de probă ─────────────────────────────────────────────────── */
+
+.stage {
+  min-height: 220px;
+  align-content: center;
+  justify-items: start;
+}
+
+.prompt {
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* Locul pânzei de desen din Ecou. */
+.board {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.start-dot {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 18px 4px rgb(242 183 63 / 45%);
+  transform: translate(-50%, -50%);
+}
+
+/* ── Pagina de dispozitiv ──────────────────────────────────────────────── */
+
+.device-code {
+  font: 700 clamp(3rem, 18vw, 5.5rem) var(--mono);
+  letter-spacing: 0.18em;
+  line-height: 1;
+  color: var(--gold);
+}
+
+.log {
+  width: 100%;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  color: var(--muted);
+  font: 0.85rem/1.6 var(--mono);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    animation: none;
+  }
+
+  .btn {
+    transition: none;
+  }
+}

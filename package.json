@@ -1,0 +1,26 @@
+{
+  "name": "captha-hack",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ești uman? Verificare umană fără CAPTCHA clasic: serviciul de verificare, probele și un site de test.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "site": "node demo-site/server.js",
+    "test": "node --test \"test/**/*.test.js\""
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
+  }
+}
