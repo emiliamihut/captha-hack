@@ -1,18 +1,18 @@
 /* Stilul comun al tuturor paginilor. Culorile și dimensiunile se schimbă din :root. */
 
 :root {
-  color-scheme: dark;
-  --bg: #0b0d12;
-  --surface: #141925;
-  --raised: #1c2333;
-  --line: #2a3246;
-  --text: #eceff5;
-  --muted: #98a1b5;
-  --gold: #f2b73f;
-  --gold-ink: #231a02;
-  --human: #55d691;
-  --unclear: #9db1d6;
-  --bot: #f47f7f;
+  color-scheme: light;
+  --bg: #fff;
+  --surface: #fff;
+  --raised: #f6f7fa;
+  --line: #cdd3dc;
+  --text: #192333;
+  --muted: #536176;
+  --gold: #91620d;
+  --gold-ink: #fff;
+  --human: #196b44;
+  --unclear: #405d8c;
+  --bot: #a43030;
   --radius: 14px;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -31,8 +31,7 @@ html {
 body {
   margin: 0;
   min-height: 100dvh;
-  background: radial-gradient(1100px 460px at 50% -180px, #1d2538 0%, transparent 70%), var(--bg);
-  background-repeat: no-repeat;
+  background: var(--bg);
   color: var(--text);
   font: 16px/1.55 var(--sans);
 }
@@ -231,7 +230,7 @@ a {
 }
 
 .btn.primary:hover {
-  background: #f7c55e;
+  background: #75500b;
 }
 
 .btn:disabled {
@@ -357,6 +356,84 @@ code,
   border: 1px dashed var(--line);
   border-radius: 10px;
   background: var(--bg);
+}
+
+.ecou-board {
+  touch-action: none;
+  user-select: none;
+}
+
+.ecou-result {
+  display: grid;
+  gap: 12px;
+}
+
+.ecou-overlay {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.ecou-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ecou-key::before {
+  content: '';
+  width: 24px;
+  border-top: 3px solid currentColor;
+}
+
+.ecou-key + .ecou-key::before {
+  border-top-style: dashed;
+}
+
+.ecou-page {
+  --gold: #3831ee;
+  --muted: #555c70;
+  display: grid;
+  place-items: center;
+  padding: clamp(14px, 4vw, 32px);
+  background: #edf0f6;
+}
+
+.ecou-widget {
+  width: min(100%, 540px);
+  display: grid;
+  gap: 20px;
+  padding: clamp(18px, 5vw, 32px);
+  border: 1px solid #e2e5ee;
+  border-radius: 24px;
+  background: white;
+  box-shadow: 0 14px 45px #262c4d0c;
+}
+
+.ecou-widget .topbar { width: 100%; padding: 0; }
+.ecou-widget .dot { animation: none; box-shadow: none; }
+.ecou-widget .hero { padding: 0; gap: 6px; }
+.ecou-widget h1 { font-size: 1.9rem; }
+.ecou-widget .lead { font-size: 1rem; }
+.ecou-widget .card { padding: 0; border: 0; }
+.ecou-widget #outcome { border-top: 1px solid var(--line); padding-top: 18px; border-radius: 0; }
+.ecou-widget .ecou-result { width: 100%; }
+.ecou-widget .btn.primary:hover { background: #2923bd; }
+.ecou-widget .board, .ecou-widget .ecou-overlay {
+  border: 0;
+  border-radius: 17px;
+  background: #eceeff;
+}
+.ecou-widget .start-dot { box-shadow: 0 0 0 7px #3731ee10; }
+
+.ecou-board.drawing {
+  cursor: none;
+}
+
+.ecou-board.drawing .start-dot {
+  visibility: hidden;
 }
 
 .start-dot {

@@ -3,7 +3,7 @@
 Verificare umană fără CAPTCHA clasic. Repo-ul are trei părți:
 
 - **Serviciul de verificare** (`server/`, `web/`, `shared/`): ține sesiunile, rulează probele și dă verdictul. Tot ce contează se hotărăște pe server.
-- **Două probe**, deocamdată ca schelet: codul prin vibrații (`haptic`) și Ecou (`ecou`).
+- **Două probe**: codul prin vibrații (`haptic`) și Ecou (`ecou`).
 - **Un site de test** (`demo-site/`): alt server, cu API-ul lui, care folosește serviciul așa cum l-ar folosi orice site.
 
 ## Pornire
@@ -27,6 +27,12 @@ Ca să vezi tot drumul:
 
 Pentru vibrații adevărate, vezi [Proba haptică](#proba-haptică).
 
+### Pornire cu analiza Ecou
+
+În același mediu în care rulezi Node, activează un mediu virtual Python și instalează dependențele cu `python -m pip install -r server/ecou_analysis/requirements.txt`. Serverul folosește implicit `python` pe Windows și `python3` pe Linux. Dacă ai mai multe instalări, setează `ECOU_PYTHON` la calea executabilului din mediul virtual înainte de `npm run dev`.
+
+Deschide `http://localhost:3000/ecou/` și desenează forma de două ori. Sesiunea și analiza se salvează în `data/ecou/`. Verdictul fără referință rămâne „Neclar”, chiar când analiza produce metrici. Pentru o referință validată, setează `ECOU_REFERENCE` la calea fișierului privat.
+
 ## Ce e gata și ce urmează
 
 | Parte | Stare |
@@ -38,8 +44,8 @@ Pentru vibrații adevărate, vezi [Proba haptică](#proba-haptică).
 | Proba haptică pe server | Gata, cu teste: cifră cu cifră, fereastră fixă, verdict doar la final |
 | Proba haptică în pagină și pe telefon | Gata: tastele 1–5 și bara de timp; telefonul Android vibrează din Chrome |
 | Helperul de trackpad (MacBook) | Gata: `npm run trackpad` |
-| Ecou pe server | Schelet: alege proba, validează și salvează traseele; verdictul e mereu „Neclar” |
-| Ecou în pagină | Schelet: arată proba și trimite un traseu de test |
+| Ecou pe server | Validează traseele, apelează Python și salvează analiza privat |
+| Ecou în pagină | Capturează două desene pe nevăzute și trimite automat datele |
 
 ## Structură
 
@@ -56,6 +62,8 @@ server/
   enrollment.js     dispozitivele înscrise și cheia de înscriere
   tokens.js         tokenurile pentru site-uri
   store.js          scrierea în data/
+  analyze-ecou.js    puntea dintre Node și Python
+  ecou_analysis/   motorul Python și testele lui
   probes/
     index.js        lista probelor și contractul lor
     haptic.js
