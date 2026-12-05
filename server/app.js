@@ -1,4 +1,6 @@
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
+import path from 'node:path';
 import express from 'express';
 import { Server } from 'socket.io';
 import { loadConfig } from './config.js';
@@ -40,6 +42,17 @@ export function createApp(overrides = {}) {
   });
   app.use(express.json({ limit: '2mb' }));
   app.use('/api', createRoutes({ config, probes, sessions, devices, runner, tokens }));
+  // aplicatia helper pentru Mac (helpers/trackpad/app), daca a fost construita
+  app.get('/download/helper-mac.zip', (request, response) => {
+    if (!existsSync(config.helperAppFile)) {
+      response.status(404).type('text/plain').send('Aplicația helper nu e construită pe acest server (npm run app).');
+      return;
+    }
+    // cu `root`: altfel express refuza orice cale care trece printr-un dosar cu punct (.cache)
+    response.download(path.basename(config.helperAppFile), 'EstiUman-Helper-mac.zip', {
+      root: path.dirname(config.helperAppFile),
+    });
+  });
   app.use('/shared', express.static(config.sharedDir));
   app.use(express.static(config.webDir));
   app.use((request, response) => {

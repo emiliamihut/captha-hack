@@ -12,6 +12,7 @@
     "dev": "node --watch server/index.js",
     "site": "node demo-site/server.js",
     "trackpad": "node helpers/trackpad/trackpad.js",
+    "app": "node helpers/trackpad/app/build.js",
     "test": "node --test \"test/**/*.test.js\""
   },
   "dependencies": {
