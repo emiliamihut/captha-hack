@@ -18,7 +18,7 @@ def build_reference(sessions):
         if session.get('kind') != 'human' or not isinstance(participant,str) or not participant:
             continue
         result = analyze(session)
-        if result['shape'] == 'unknown' or result['device'] == 'unknown':
+        if result['shape'] == 'unknown' or result['device'] == 'unknown' or 'pair' not in result['metrics']:
             continue
         groups[f"{result['shape']}:{result['device']}"][participant].append(features(result['metrics']))
     output = {'version':1,'groups':{}}

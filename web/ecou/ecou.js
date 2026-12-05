@@ -32,7 +32,7 @@ function showChallenge({ prompt, start, attempts: count }) {
 
   let readyAt = performance.now();
   let active;
-  function showReady(message = 'Pornește din punctul albastru.') {
+  function showReady(message = attempts.length === 0 ? 'Pornește din punctul albastru.' : 'Repetă primul desen din memorie, în aceeași direcție și la aceeași mărime.') {
     status.textContent = `Desenul ${attempts.length + 1} din ${count}. ${message}`;
     readyAt = performance.now();
   }
@@ -120,8 +120,8 @@ async function send(payload) {
   try {
     const { result, attemptsLeft, preview } = await probe.submit(payload);
     if (preview) {
-      outcome.replaceChildren(analysisResult(preview));
-      if (result.details?.note) outcome.append(el('p', { text: result.details.note }));
+      outcome.replaceChildren(analysisResult(preview, payload.attempts));
+      if (!preview.comparison && result.details?.note) outcome.append(el('p', { text: result.details.note }));
       outcome.append(el('a', { class: 'btn', href: '/', text: 'Înapoi la probe' }));
     } else probe.showResult(result, attemptsLeft);
     if (attemptsLeft > 0) outcome.append(startButton('Desenează din nou'));

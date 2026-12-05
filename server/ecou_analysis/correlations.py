@@ -29,6 +29,9 @@ def cross_metrics(first, second):
             profiles.append(arc_signal(motion,signal))
         if any(profile is None for profile in profiles): continue
         result[key+'_error_corr'] = correlation(np.mean(profiles,axis=0),error)
+        difference = np.linalg.norm(profiles[0]-profiles[1])
+        total = sum(np.linalg.norm(profile) for profile in profiles)
+        result[key+'_relative_difference'] = float(difference/total) if total else None
         if key == 'speed': result['speed_profile_corr'] = correlation(*profiles)
     pressure_corr = []
     for attempt in (first,second):

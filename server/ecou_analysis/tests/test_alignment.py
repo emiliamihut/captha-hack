@@ -2,6 +2,27 @@ import numpy as np
 import pytest
 from server.ecou_analysis.demo import trace
 from server.ecou_analysis.variation import compare_attempts
+from server.ecou_analysis.spatial_score import observed_outline, ideal_comparison, speed_variability
+
+
+@pytest.mark.parametrize('shape', ['circle','heart','star'])
+def test_geometry_and_motion_are_independent(shape):
+    a = trace(shape)
+    def score(data):
+        return ideal_comparison(observed_outline(data),shape)['score']
+    slowed = a.copy()
+    slowed[:,2] *= 2
+    assert score(slowed) == pytest.approx(score(a))
+    assert score(a) > 99
+    assert speed_variability(a,a) == pytest.approx(0)
+    assert speed_variability(a,slowed) == pytest.approx(100/3)
+    assert score(a[:65]) < score(a)
+    distorted = a.copy()
+    distorted[30:65,:2] += [35,18]
+    assert score(distorted) < score(a)
+    noisy = a.copy()
+    noisy[:,:2] += np.random.default_rng(42).normal(0,4,(len(a),2))
+    assert score(noisy) < score(a)
 
 
 @pytest.mark.parametrize('shape', ['circle','heart','star'])

@@ -2,8 +2,9 @@
 import numpy as np
 from scipy.stats import skew, kurtosis
 from .alignment import temporal_alignment
-from .preprocessing import prepare, scale_of
+from .preprocessing import prepare, scale_of, recorded_length
 from .statistics_utils import correlation
+from .spatial_score import rms_radius
 
 
 def compare_attempts(first, second):
@@ -24,6 +25,10 @@ def compare_attempts(first, second):
     da, db = np.ptp(raw_a[:, 2]), np.ptp(raw_b[:, 2])
     start_errors = np.linalg.norm(delta - delta[0], axis=1)
     start_rmse = float(np.sqrt(np.mean(start_errors**2)))
+    # The first drawing is the memory target. Extra travel in the second
+    # drawing must not increase the denominator of its own score.
+    reference_length = recorded_length(raw_a)
+    relative_rmse = start_rmse * scale / reference_length
     varied = errors.std() > 1e-12
     return {
         'common_scale_px': scale,
@@ -40,7 +45,9 @@ def compare_attempts(first, second):
         'start_mean_px': float(start_errors.mean()*scale),
         'start_end_px': float(start_errors[-1]*scale),
         'start_rmse': start_rmse,
-        'similarity_100': 100/(1+start_rmse),
+        'reference_length_px': reference_length,
+        'rmse_fraction_of_length': relative_rmse,
+        'similarity_100': 100/(1+start_rmse*scale/((rms_radius(a)+rms_radius(b))/2)),
         'temporal': temporal_alignment(raw_a,raw_b,scale),
         'mean_error': float(errors.mean()), 'max_error': float(errors.max()),
         'error_std': float(errors.std()), 'error_variance': float(errors.var()),
