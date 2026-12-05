@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { boot } from './helpers.js';
+import { randomBytes } from 'node:crypto';
+test('local brightness automatically binds authenticated helper, not phone or impostor', async t => {
+  const token = randomBytes(32).toString('hex');
+  process.env.BRIGHTNESS_LOCAL_TOKEN = token;
+  t.after(() => delete process.env.BRIGHTNESS_LOCAL_TOKEN);
+  const app = await boot(t);
+  const session = await app.session();
+  const route = `/sessions/${session.id}/probes/brightness/start`;
+  await app.device({brightness:true,haptics:false,localToken:'0'.repeat(64)});
+  assert.equal((await app.api('POST',route)).body.error,'brightness_local_unavailable');
+  const helper = await app.device({brightness:true,haptics:false,localToken:token});
+  const blocked = await fetch(app.url + '/api' + route, {method:'POST', headers:{Origin:'https://example.com'}});
+  assert.equal(blocked.status,403);
+  const res = await app.api('POST',route);
+  assert.equal(res.status,200);
+  assert.equal('digit' in res.body.challenge,false);
+  assert.equal((await helper.messages.next()).probe,'brightness');
+});

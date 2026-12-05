@@ -26,7 +26,7 @@ test('o sesiune nouă listează probele, fără verdict și fără secrete', asy
   const app = await boot(t);
   const created = await app.api('POST', '/sessions');
   assert.equal(created.status, 201);
-  assert.deepEqual(created.body.probes.map((probe) => probe.id), ['haptic', 'ecou']);
+  assert.deepEqual(created.body.probes.map((probe) => probe.id), ['haptic', 'ecou', 'brightness']);
   assert.equal(created.body.verdict, 'pending');
   assert.equal(created.body.device, null);
   assert.ok(created.body.probes.every((probe) => probe.status === 'idle' && probe.result === null));
@@ -297,7 +297,7 @@ test('tokenul: un verdict, o singură folosire, doar cu secretul site-ului', asy
   assert.equal((await verify({ token: issued.body.token })).status, 401);
 
   const first = await verify({ secret: 'secretul-site-ului', token: issued.body.token });
-  assert.deepEqual(first.body, { success: true, verdict: 'unclear', probes: { haptic: null, ecou: 'unclear' } });
+  assert.deepEqual(first.body, { success: true, verdict: 'unclear', probes: { haptic: null, ecou: 'unclear', brightness: null } });
   const second = await verify({ secret: 'secretul-site-ului', token: issued.body.token });
   assert.deepEqual(second.body, { success: false, error: 'invalid_or_used_token' });
   assert.deepEqual((await verify({ secret: 'secretul-site-ului' })).body, { success: false, error: 'invalid_or_used_token' });
@@ -336,7 +336,7 @@ test('limita de sesiuni pe minut și cereri care nu pot fi citite', async (t) =>
 
 test('paginile și fișierele comune sunt servite', async (t) => {
   const app = await boot(t);
-  for (const route of ['/', '/haptic/', '/ecou/', '/device/', '/css/base.css', '/js/api.js', '/shared/verdict.js', '/shared/haptic.js', '/shared/device-channel.js', '/socket.io/socket.io.esm.min.js']) {
+  for (const route of ['/', '/haptic/', '/ecou/', '/brightness/', '/device/', '/css/base.css', '/js/api.js', '/shared/verdict.js', '/shared/haptic.js', '/shared/device-channel.js', '/socket.io/socket.io.esm.min.js']) {
     const response = await fetch(`${app.url}${route}`);
     assert.equal(response.status, 200, route);
   }

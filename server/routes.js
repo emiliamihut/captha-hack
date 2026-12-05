@@ -4,6 +4,7 @@ import { Router } from 'express';
 import { lanAddresses } from './config.js';
 import { HttpError } from './errors.js';
 import { qrSvg } from './qr.js';
+import { OBSERVE_MS, WINDOW_MS } from '../shared/brightness.js';
 
 /** Cel mult `perMinute` chemări pe minut pentru fiecare cheie. */
 function createLimiter(perMinute, now) {
@@ -146,7 +147,53 @@ export function createRoutes({ config, probes, sessions, devices, runner, tokens
   // ── Probe ──────────────────────────────────────────────────────────────────
 
   router.post('/sessions/:sid/probes/:probe/start', async (request, response) => {
-    response.json(await runner.start(sessionOf(request), probeOf(request)));
+    const session = sessionOf(request);
+    const probe = probeOf(request);
+    // Local demo only. Never let a remote page operate this computer's display.
+    const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(request.get('host') ?? '');
+    const origin = request.get('origin');
+    const sameOrigin = !origin || origin === `${request.protocol}://${request.get('host')}`;
+    if (probe.id === 'brightness' && process.env.BRIGHTNESS_LOCAL_TOKEN) {
+      if (!isLocalDemo(request) || !localHost || !sameOrigin || ['cross-site', 'same-site'].includes(request.get('sec-fetch-site'))) {
+        throw new HttpError(403, 'brightness_local_only', 'Deschide verificarea prin lumină pe http://localhost, pe calculatorul care rulează helperul.');
+      }
+      devices.autoPairBrightness(session);
+    }
+    response.json(await runner.start(session, probe));
+  });
+
+  // The page renews a short hardware lease; leaving invalidates only this run.
+  // The page cannot learn whether the helper finished before the fixed release time.
+  router.get('/sessions/:sid/probes/brightness/status', (request, response) => {
+    const session = sessionOf(request);
+    const run = session.probes.get('brightness')?.run;
+    response.set('Cache-Control', 'no-store');
+    if (!run || run.secret.playId !== request.query.id) return response.json({state:'failed'});
+    const release = run.secret.started + OBSERVE_MS;
+    const now = config.now();
+    if (now < release) return response.json({state:'observing'});
+    if (now > run.secret.started + WINDOW_MS) return response.json({state:'failed'});
+    const playback = devices.brightnessPlayback(session, run.secret.playId, release);
+    return response.json({state:playback === 'ok' ? 'ready' : 'failed'});
+  });
+
+  router.post('/sessions/:sid/probes/brightness/control', (request, response) => {
+    const origin = request.get('origin');
+    if ((origin && origin !== `${request.protocol}://${request.get('host')}`) || request.get('sec-fetch-site') === 'cross-site') {
+      throw new HttpError(403, 'brightness_origin', 'Origine nepermisa.');
+    }
+    const session = sessionOf(request);
+    const state = session.probes.get('brightness');
+    const run = state?.run;
+    const { id, action } = request.body ?? {};
+    if (!['lease', 'cancel'].includes(action) || typeof id !== 'string') throw new HttpError(400, 'bad_payload', 'Comanda invalida.');
+    if (run?.secret?.playId === id) {
+      if (devices.brightnessPlayback(session, id) === 'pending') {
+        devices.sendToDevice(session, { probe: 'brightness', type: action, payload: { id } });
+      }
+      if (action === 'cancel') state.run = null;
+    }
+    response.sendStatus(204);
   });
 
   router.post('/sessions/:sid/probes/:probe/submit', async (request, response) => {
