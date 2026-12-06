@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { release } from 'node:os';
 import { randomBytes } from 'node:crypto';
+import { MISSING, projectPython } from './python.js';
 
 const posix = process.platform !== 'win32';
 const linux = process.platform === 'linux';
@@ -11,7 +12,13 @@ const wsl = linux && /microsoft|wsl/i.test(release());
 const hasBrightnessHelper = linux || macOS || !posix;
 const port = process.env.PORT || '3000';
 const localEnv = { ...process.env, BRIGHTNESS_LOCAL_TOKEN: randomBytes(32).toString('hex') };
-const server = spawn(process.execPath, ['server/index.js'], {
+// The server is Python (python -m server), run from the project's .venv.
+const python = projectPython();
+if (!python) {
+  console.error(MISSING);
+  process.exit(1);
+}
+const server = spawn(python, ['-u', '-m', 'server'], {
   stdio: ['ignore', 'pipe', 'inherit'], detached: posix, env: localEnv,
 });
 let helper, opened = false, stopping = false;

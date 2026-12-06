@@ -8,14 +8,15 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "node server/index.js",
+    "setup": "node scripts/python.js --setup",
+    "start": "node scripts/python.js -m server",
     "dev": "node scripts/dev-with-brightness.js",
-    "site": "node demo-site/server.js",
+    "dev:server": "node scripts/python.js -m server --watch",
+    "site": "node scripts/python.js demo-site/server.py",
     "trackpad": "node helpers/trackpad/trackpad.js",
-    "app": "node helpers/trackpad/app/build.js",
+    "app": "node scripts/python.js helpers/trackpad/app/build.py",
     "brightness": "node helpers/brightness/brightness.js",
-    "test": "node --test \"test/**/*.test.js\"",
-    "dev:server": "node --watch server/index.js"
+    "test": "node scripts/python.js -m pytest"
   },
   "dependencies": {
     "express": "^5.3.0",

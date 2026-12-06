@@ -18,11 +18,11 @@ Helperul păstrează o pauză între scăderi și restaurează luminozitatea ini
 
 ## Model de securitate
 
-- Codul se generează aleatoriu pe server (`randomInt`), nu în pagină.
+- Codul se generează aleatoriu pe server (`secrets`), nu în pagină.
 - Refolosește canalul v2: ECDH P-256, HKDF-SHA256, AES-256-GCM, cadre autentificate, contor anti-replay, padding la multipli de 256 de octeți. Fiecare mesaj de redare are aceeași dimensiune în acest protocol.
 - Helperul separat de browser se înscrie cu cheia serverului existentă. Identitatea persistentă este în `~/.esti-uman/brightness-key.json` (pe Windows, home-ul utilizatorului; în WSL, home-ul Linux), permisiuni 0600 pe POSIX. Nu o adăuga în Git. `BRIGHTNESS_STATE` schimbă folderul. `DEVICE_KEY` permite înscriere explicită; pentru server local se poate citi `data/device-key` ca în helperul trackpad.
 - Folosește loopback pentru HTTP local, HTTPS pentru server la distanță (`npm run brightness -- https://...`). Pentru a evita un site care observă rețeaua locală, serverul poate fi pornit cu `HOST=127.0.0.1 npm run dev`.
 - Serverul nu acceptă răspunsuri înainte de un interval fix și de confirmarea redării de către dispozitivul autentificat. Nu trimite cifrele, numărul de cifre corecte sau verdictul intermediar către browser. Confirmarea este o declarație a helperului, nu o atestare hardware.
 - Protejează față de agentul din browser, presupunând că serverul și OS-ul/helperul sunt de încredere, cheia de înscriere rămâne privată și agentul nu primește răspunsul de la om. Decompilarea codului nu dezvăluie codul aleatoriu al sesiunii. Nu protejează față de un agent cu acces la OS, API-urile de luminozitate, memoria helperului, cheia locală, I/O sau tastarea omului. Probabilitatea de a ghici numărul este 1/9 pe încercare independentă. Timpii hardware reali pot varia.
 
-Test automat: `node --test test/brightness.test.js` (dispozitiv simulat, verifică integrarea serverului și canalul criptat, nu hardware-ul). Test fizic: `npm run brightness -- --test` pe calculatorul țintă.
+Test automat: `npm test` (`test/test_brightness.py`; dispozitiv simulat, verifică integrarea serverului și canalul criptat, nu hardware-ul). Test fizic: `npm run brightness -- --test` pe calculatorul țintă.
