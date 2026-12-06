@@ -2,6 +2,8 @@ import { openProbe } from '/js/probe.js';
 import { el } from '/js/ui.js';
 import { MAX_DIGIT, OBSERVE_MS } from '/shared/brightness.js';
 
+// Pagina probei de luminozitate.
+
 const probe = await openProbe('brightness');
 const panel = document.querySelector('#device-panel');
 panel.hidden = true;
@@ -82,7 +84,6 @@ function showStep({ maxDigit, observeMs, windowMs, playId }) {
     b.disabled = true;
     return b;
   });
-  // The question and numeric controls do not exist in the DOM during playback.
   probe.stage.replaceChildren(
     el('p', { class: 'muted small', text: '01 / Observare' }), prompt,
     el('div', { class: 'timebar', 'aria-hidden': 'true' }, el('span', { style: `animation-duration: ${observeMs}ms` })),

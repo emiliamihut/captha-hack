@@ -1,3 +1,5 @@
+// Unelte mici pentru pagini.
+
 const labels = { human: 'Verified', unclear: 'Unclear', bot: 'Automation detected', pending: 'Awaiting verification' };
 
 const probeCopy = {
@@ -11,10 +13,6 @@ export function probePresentation(probe) {
   return { title, description };
 }
 
-/**
- * Creează un element. Textul intră doar prin `text` sau ca nod copil, niciodată ca HTML.
- *   el('a', { class: 'btn', href: '/', text: 'Înapoi', onclick: fn })
- */
 export function el(tag, attributes = {}, ...children) {
   const node = document.createElement(tag);
   for (const [name, value] of Object.entries(attributes)) {
@@ -35,7 +33,6 @@ export function verdictBadge(verdict, extraClass = '', message) {
   });
 }
 
-/** Arată sau ascunde mesajul de eroare al paginii (elementul #error). */
 export function showError(error) {
   const box = document.querySelector('#error');
   if (!box) return;
@@ -43,7 +40,6 @@ export function showError(error) {
   box.textContent = error ? (error.message ?? String(error)) : '';
 }
 
-/** „o încercare rămasă”, „2 încercări rămase”. */
 export function attemptsText(count) {
   if (count <= 0) return 'No attempts remaining';
   return count === 1 ? '1 attempt remaining' : `${count} attempts remaining`;

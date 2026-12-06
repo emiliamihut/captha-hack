@@ -2,16 +2,8 @@ import { loadSession, onProbeMessage, startProbe, submitProbe } from './api.js';
 import { el, probePresentation, showError, verdictBadge } from './ui.js';
 import { inGuide, verificationStep } from './verification-flow.js';
 
-// Partea comună a paginilor de probă. O pagină de probă are în HTML:
-//   #probe-title, #probe-description, #stage (locul probei), #outcome, #error
-//
-//   const probe = await openProbe('ecou');
-//   const { challenge } = await probe.start();
-//   …proba se joacă în probe.stage…
-//   const { done, result } = await probe.submit({ … });
-//   probe.showResult(result);
+// Partea comuna a paginilor de proba.
 
-// O eroare neprinsă într-o pagină de probă ajunge pe ecran, nu doar în consolă.
 window.addEventListener('unhandledrejection', (event) => showError(event.reason));
 window.addEventListener('error', (event) => showError(event.error ?? new Error(event.message)));
 window.addEventListener('pageshow', (event) => {
@@ -44,13 +36,32 @@ export async function openProbe(id) {
 
   function showResult(result) {
     stage.replaceChildren();
-    status.replaceChildren(verdictBadge(result.verdict, 'large'));
-    if (result.verdict !== 'human') {
-      location.replace('/');
+    if (result.verdict === 'human') {
+      status.replaceChildren(el('span', { class: 'tick', 'aria-hidden': 'true', text: '✓' }), verdictBadge('human', 'large', 'Challenge passed'));
+      feedback.hidden = false;
+      feedback.replaceChildren(el('a', { class: 'btn', href: '/?verification=1', text: 'Continue' }));
       return;
     }
-    feedback.hidden = false;
-    feedback.replaceChildren(el('a', { class: 'btn', href: '/?verification=1', text: 'Continue' }));
+    // aceeasi proba din nou, cat mai sunt incercari
+    if (result.verdict === 'unclear' && canStart()) {
+      const left = probe.inconclusiveAttemptsLeft;
+      const wrong = id !== 'ecou';
+      const tries = left === 1 ? '1 more try' : `${left} more tries`;
+      status.replaceChildren(verdictBadge('unclear', 'large', wrong ? 'Wrong answer' : 'Inconclusive'));
+      feedback.hidden = false;
+      feedback.replaceChildren(
+        el('p', {
+          class: 'muted',
+          text: wrong
+            ? `That was not the right answer. Try again (${tries}).`
+            : `We could not tell from this attempt. Please do the challenge again (${tries}).`,
+        }),
+        el('button', { class: 'btn primary', type: 'button', text: 'Try again', onclick: () => location.reload() }),
+      );
+      return;
+    }
+    status.replaceChildren(verdictBadge(result.verdict, 'large'));
+    location.replace('/');
   }
 
   function showUnavailable() {
@@ -69,7 +80,6 @@ export async function openProbe(id) {
   }
 
   return {
-    /** Elementul în care proba își desenează interfața. */
     stage,
     feedback,
     canStart,
@@ -100,7 +110,6 @@ export async function openProbe(id) {
       return reply;
     },
 
-    /** Mesajele trimise de probă din server cu ctx.sendToPage(type, payload). */
     onMessage: (handler) => onProbeMessage(id, handler),
 
     showResult,

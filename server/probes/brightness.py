@@ -51,6 +51,7 @@ class BrightnessProbe:
     description = 'Numără de câte ori scade luminozitatea fizică și revine la nivelul inițial.'
     needs_device = True
     max_attempts = 3
+    mistakes_to_bot = True  # raspunsul gresit e greseala; la limita de greseli, verdict "bot"
     ttl_ms = CODE_LENGTH * WINDOW_MS + 5_000
 
     def start(self, ctx) -> dict:

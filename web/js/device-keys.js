@@ -1,23 +1,16 @@
 import { generateDeviceKey } from '/shared/device-channel.js';
 
-// Identitatea de dispozitiv a acestui browser. E aceeasi pentru pagina de dispozitiv (/device/)
-// si pentru telefonul care isi e singur dispozitiv (own-device.js): se inscrie o singura data.
+// Cheile de dispozitiv ale browserului.
 
-/** Unde sta cheia de inscriere a serverului, pana cand serverul primeste dispozitivul. */
 export const KEY_KEY = 'esti-uman.device-key';
 const KEY_DB = 'esti-uman';
 
-/** O cerere IndexedDB ca promisiune. */
 const settled = (request) =>
   new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
 
-/**
- * Cheile dispozitivului. Cea privata sta in IndexedDB si nu poate fi scoasa din browser.
- * null = browserul nu are WebCrypto aici (http in afara localhost).
- */
 export async function deviceKeys() {
   if (!globalThis.crypto?.subtle) return null;
   try {
@@ -30,6 +23,6 @@ export async function deviceKeys() {
     await settled(db.transaction('keys', 'readwrite').objectStore('keys').put(made, 'device'));
     return made;
   } catch {
-    return generateDeviceKey(); // fara IndexedDB (navigare privata): chei doar pentru vizita asta
+    return generateDeviceKey();
   }
 }

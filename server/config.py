@@ -33,6 +33,17 @@ def _positive(name: str, fallback):
     return int(value) if value.is_integer() else value
 
 
+def _minutes(name: str, fallback: float) -> int:
+    """Minute din mediu, in milisecunde. 0 opreste regula."""
+    try:
+        value = float(os.environ.get(name, ''))
+    except ValueError:
+        value = fallback
+    if not math.isfinite(value) or value < 0:
+        value = fallback
+    return int(value * 60_000)
+
+
 def _list(name: str):
     raw = os.environ.get(name)
     if not raw:
@@ -87,6 +98,8 @@ def load_config(**overrides) -> SimpleNamespace:
         sessions_per_minute=_positive('SESSIONS_PER_MINUTE', 300),  # pe adresa IP
         max_sessions=5000,
         max_pair_tries=10,  # coduri de dispozitiv incercate intr-o sesiune
+        # Dupa un verdict "bot", adresa lui nu mai primeste sesiuni atata timp. 0 = fara blocare.
+        bot_ban_ms=_minutes('BOT_BAN_MINUTES', 30),
         pairs_per_minute=30,  # coduri de dispozitiv incercate de pe o adresa IP
 
         # Site-urile care folosesc verificarea.

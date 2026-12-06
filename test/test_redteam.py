@@ -1,12 +1,19 @@
-"""Echipa rosie: circuitul complet, fara API (atacatorul are raspunsuri date dinainte)."""
+"""Echipa rosie: circuitul complet, fara API (atacatorul are raspunsuri date dinainte).
+
+Testul joaca rolul celui care tine site-ul: il porneste separat, cu ceasul lui. Campania
+il vede doar prin adresa lui, ca un vizitator.
+"""
 
 import json
 import os
+import time
+from types import SimpleNamespace
 
 import pytest
 
-from server.redteam.attacker import NAIVE_GENERATOR, ScriptedAttacker, brief, extract_code
-from server.redteam.campaign import Campaign, fitness, latest_campaign
+from harness import Clock
+from server.redteam.attacker import NAIVE_GENERATOR, ScriptedAttacker, extract_code
+from server.redteam.campaign import Campaign, SiteRefused, fitness, latest_campaign
 from server.redteam.envfile import load_env
 from server.redteam.sandbox import run_generator, sandboxed
 from server.shared import VERDICTS
@@ -14,79 +21,122 @@ from server.shared import VERDICTS
 CHALLENGE = {'rounds': [{'shape': 'circle', 'start': [0.5, 0.5]}, {'shape': 'star', 'start': [0.4, 0.6]}], 'attempts': 2}
 
 
-async def test_campanie_completa(tmp_path):
+@pytest.fixture
+async def site(boot):
+    """Site-ul testat, pornit separat. Asteptarea campaniei muta ceasul site-ului, ca testul sa nu stea."""
+    clock = Clock(int(time.time() * 1000))
+    service = await boot(now=clock, production=False, bot_ban_ms=0)
+
+    async def sleep(seconds):
+        clock.time += int(seconds * 1000)
+
+    return SimpleNamespace(url=service.url, data_dir=service.data_dir, clock=clock,
+                           args={'target': service.url, 'sleep': sleep, 'say': lambda *_: None})
+
+
+async def test_campanie_completa(tmp_path, site):
     """o campanie fara API: fiecare sesiune primeste un verdict, iar rezultatele sunt salvate"""
     attacker = ScriptedAttacker([NAIVE_GENERATOR])
-    report = await Campaign(attacker, iterations=2, trials=2, out_dir=tmp_path, say=lambda *_: None).run()
+    report = await Campaign(attacker, iterations=2, trials=2, out_dir=tmp_path, **site.args).run()
     assert [entry['number'] for entry in report['iterations']] == [1, 2]
+    assert report['target'] == site.url
     trials = [trial for entry in report['iterations'] for trial in entry['trials']]
     assert all(trial['error'] is None and trial['verdict'] in VERDICTS for trial in trials)
     # un generator naiv nu trece drept om
     assert all(trial['verdict'] != 'human' for trial in trials)
-    assert all(trial['checks'] == [] for trial in trials)
     saved = json.loads((tmp_path / 'campaign.json').read_text(encoding='utf-8'))
     assert len(saved['iterations']) == 2
     assert (tmp_path / 'generator-2.py').read_text(encoding='utf-8') == NAIVE_GENERATOR
 
 
-async def test_desenele_false_nu_ajung_in_datele_reale(tmp_path, monkeypatch):
-    """serverul campaniei scrie intr-un folder temporar, nu in data/"""
-    monkeypatch.setenv('DATA_DIR', str(tmp_path / 'real'))
-    await Campaign(ScriptedAttacker([NAIVE_GENERATOR]), iterations=1, trials=1, say=lambda *_: None).run()
-    assert not (tmp_path / 'real').exists()
+async def test_testerul_afla_doar_verdictul(site):
+    """din afara site-ului: atacatorul vede verdictele, nu verificarile si nici codul serverului"""
+    attacker = ScriptedAttacker([NAIVE_GENERATOR])
+    report = await Campaign(attacker, iterations=2, trials=1, **site.args).run()
+    assert all(trial['checks'] == [] for entry in report['iterations'] for trial in entry['trials'])
+    assert 'verdict' in attacker.prompts[1] and 'failed' not in attacker.prompts[1]
+    assert 'def judge' not in attacker.prompts[0] and 'black-box' in attacker.prompts[0]
+    # scorul vine doar din verdict
+    assert all(trial['fitness'] in (0.0, 50.0, 100.0) for entry in report['iterations'] for trial in entry['trials'])
 
 
-async def test_generator_stricat_e_corectat():
+async def test_testerul_asteapta_cat_dureaza_desenele(site):
+    """nu exista ceas fals in campanie: asteapta cat spune generatorul inainte sa trimita"""
+    waited = []
+
+    async def sleep(seconds):
+        waited.append(seconds)
+        site.clock.time += int(seconds * 1000)
+
+    await Campaign(ScriptedAttacker([NAIVE_GENERATOR]), iterations=1, trials=1, **{**site.args, 'sleep': sleep}).run()
+    assert len(waited) == 1 and waited[0] > 1
+
+
+async def test_site_oprit_sau_care_blocheaza(boot):
+    """un site care nu raspunde sau care blocheaza testerul opreste campania cu un mesaj clar"""
+    with pytest.raises(SiteRefused, match='nu raspunde'):
+        await Campaign(ScriptedAttacker([NAIVE_GENERATOR]), target='http://127.0.0.1:9', iterations=1, trials=1,
+                       say=lambda *_: None).run()
+    clock = Clock(int(time.time() * 1000))
+    service = await boot(now=clock, production=False)  # cu blocarea de dupa "bot" pornita
+
+    async def sleep(seconds):
+        clock.time += int(seconds * 1000)
+
+    campaign = Campaign(ScriptedAttacker([NAIVE_GENERATOR]), target=service.url, iterations=3, trials=1, sleep=sleep,
+                        say=lambda *_: None)
+    with pytest.raises(SiteRefused, match='BOT_BAN_MINUTES=0'):
+        await campaign.run()
+    assert len(campaign.report['iterations']) == 1  # prima sesiune a luat "bot", a doua a fost refuzata
+
+
+async def test_generator_stricat_e_corectat(site):
     """un generator care nu merge cere o corectare, fara sa consume o runda"""
     attacker = ScriptedAttacker(['def generate(challenge, rng):\n    raise ValueError("boom")\n', NAIVE_GENERATOR])
-    report = await Campaign(attacker, iterations=1, trials=1, say=lambda *_: None).run()
+    report = await Campaign(attacker, iterations=1, trials=1, **site.args).run()
     entry = report['iterations'][0]
     assert entry['repairs'] == 1
     assert entry['trials'][0]['verdict'] in VERDICTS
     assert 'boom' in attacker.prompts[1]
 
 
-async def test_corectarile_au_o_limita():
+async def test_corectarile_au_o_limita(site):
     """dupa doua corectari nereusite, runda e trecuta cu eroarea ei"""
     attacker = ScriptedAttacker([None])  # raspuns fara bloc de cod
-    report = await Campaign(attacker, iterations=1, trials=1, say=lambda *_: None).run()
+    report = await Campaign(attacker, iterations=1, trials=1, **site.args).run()
     assert report['iterations'][0]['repairs'] == 2
     assert report['iterations'][0]['trials'] == []
     assert len(attacker.prompts) == 3
 
 
-async def test_feedback_doar_verdict_ascunde_verificarile_si_scorul():
-    """la feedback „verdict”, atacatorul nu afla nici verificarile, nici scorul"""
-    hidden = ScriptedAttacker([NAIVE_GENERATOR])
-    await Campaign(hidden, iterations=2, trials=1, feedback='verdict', say=lambda *_: None).run()
-    assert 'failed:' not in hidden.prompts[1] and 'Score' not in hidden.prompts[1]
-    shown = ScriptedAttacker([NAIVE_GENERATOR])
-    await Campaign(shown, iterations=2, trials=1, feedback='checks', say=lambda *_: None).run()
-    assert 'failed:' in shown.prompts[1] and 'Score' in shown.prompts[1]
-
-
 def test_scorul_sesiunii():
-    """scorul creste cu verificarile trecute si cu verdictul; o eroare are 0"""
-    checks = [{'id': 'a', 'state': 'human'}, {'id': 'b', 'state': 'bot'}, {'id': 'c', 'state': 'none'}]
-    assert fitness({'verdict': 'bot', 'checks': checks, 'error': None}) == 35.0
-    assert fitness({'verdict': 'unclear', 'checks': checks, 'error': None}) == 50.0
-    assert fitness({'verdict': 'human', 'checks': checks[:1], 'error': None}) == 100.0
+    """scorul vine doar din verdict; o eroare are 0"""
+    assert fitness({'verdict': 'bot', 'checks': [], 'error': None}) == 0.0
+    assert fitness({'verdict': 'unclear', 'checks': [], 'error': None}) == 50.0
+    assert fitness({'verdict': 'human', 'checks': [], 'error': None}) == 100.0
     assert fitness({'verdict': None, 'checks': [], 'error': 'boom'}) == 0.0
 
 
-async def test_jurnalul_ipotezelor_si_impingerea_spre_altceva():
+async def test_jurnalul_ipotezelor_si_impingerea_spre_altceva(monkeypatch, site):
     """atacatorul primeste jurnalul tuturor ipotezelor; fara progres, e impins sa schimbe abordarea"""
+    import server.redteam.campaign as campaign
+
+    scores = iter([50.0, 0.0, 33.3, 0.0])
+
+    async def scored(self, code):
+        return {'shapes': ['circle', 'star'], 'verdict': 'bot', 'checks': [], 'error': None, 'fitness': next(scores)}
+
+    monkeypatch.setattr(campaign.Campaign, '_trial', scored)
     attacker = ScriptedAttacker([NAIVE_GENERATOR])
-    report = await Campaign(attacker, iterations=4, trials=1, say=lambda *_: None).run()
+    report = await Campaign(attacker, iterations=4, trials=1, **site.args).run()
     assert [entry['hypothesis'] for entry in report['notebook']] == [f'scripted reply {n}' for n in (1, 2, 3, 4)]
     assert 'scripted reply 1' in attacker.prompts[3] and 'scripted reply 3' in attacker.prompts[3]
-    # acelasi generator: nicio runda nu bate prima, iar replay-ul il face chiar mai slab
     assert report['best'] == 1
     assert 'substantially different approach' not in attacker.prompts[1]
     assert 'substantially different approach' in attacker.prompts[3]
 
 
-async def test_se_opreste_cand_toate_sesiunile_trec(monkeypatch):
+async def test_se_opreste_cand_toate_sesiunile_trec(monkeypatch, site):
     """o runda in care toate sesiunile trec drept om e descoperirea: campania se opreste"""
     import server.redteam.campaign as campaign
 
@@ -94,26 +144,29 @@ async def test_se_opreste_cand_toate_sesiunile_trec(monkeypatch):
         return {'shapes': ['circle', 'star'], 'verdict': 'human', 'checks': [], 'error': None, 'fitness': 100.0}
 
     monkeypatch.setattr(campaign.Campaign, '_trial', passing)
-    report = await Campaign(ScriptedAttacker([NAIVE_GENERATOR]), iterations=5, trials=2, say=lambda *_: None).run()
+    report = await Campaign(ScriptedAttacker([NAIVE_GENERATOR]), iterations=5, trials=2, **site.args).run()
     assert len(report['iterations']) == 1
     assert 'every session passed' in report['stopped']
 
 
-async def test_continua_de_la_campania_anterioara(tmp_path):
+async def test_continua_de_la_campania_anterioara(tmp_path, site):
     """--continue: campania noua porneste de la jurnalul si cel mai bun generator al celei vechi"""
     root = tmp_path / 'redteam'
-    await Campaign(ScriptedAttacker([NAIVE_GENERATOR]), iterations=2, trials=1, out_dir=root / '2026-01-01', say=lambda *_: None).run()
-    previous = latest_campaign(root, 'checks')
+    # o campanie veche, din cele care vedeau verificarile serverului, nu e continuata
+    (root / '2025-12-31').mkdir(parents=True)
+    (root / '2025-12-31' / 'campaign.json').write_text(json.dumps({'feedback': 'checks', 'iterations': [{'number': 1}]}))
+    assert latest_campaign(root) is None
+    await Campaign(ScriptedAttacker([NAIVE_GENERATOR]), iterations=2, trials=1, out_dir=root / '2026-01-01', **site.args).run()
+    previous = latest_campaign(root)
     assert previous['folder'] == '2026-01-01'
-    assert latest_campaign(root, 'verdict') is None
     attacker = ScriptedAttacker([NAIVE_GENERATOR])
-    report = await Campaign(attacker, iterations=1, trials=1, previous=previous, out_dir=root / '2026-01-02', say=lambda *_: None).run()
+    report = await Campaign(attacker, iterations=1, trials=1, previous=previous, out_dir=root / '2026-01-02', **site.args).run()
     assert 'Previous campaigns already tried' in attacker.prompts[0]
     assert 'scripted reply 2' in attacker.prompts[0] and NAIVE_GENERATOR in attacker.prompts[0]
     assert [entry['campaign'] for entry in report['priorNotebook']] == ['2026-01-01', '2026-01-01']
     # o a treia campanie le stie pe amandoua
-    third = await Campaign(ScriptedAttacker([NAIVE_GENERATOR]), iterations=1, trials=1, previous=latest_campaign(root, 'checks'),
-                           say=lambda *_: None).run()
+    third = await Campaign(ScriptedAttacker([NAIVE_GENERATOR]), iterations=1, trials=1, previous=latest_campaign(root),
+                           **site.args).run()
     assert [entry['campaign'] for entry in third['priorNotebook']] == ['2026-01-01', '2026-01-01', '2026-01-02']
 
 
@@ -121,11 +174,6 @@ def test_extrage_ipoteza():
     from server.redteam.attacker import extract_hypothesis
     assert extract_hypothesis('**Hypothesis:** jitter fixes `jitter`\nmore') == 'jitter fixes `jitter'
     assert extract_hypothesis('no line here\n```python\n# Hypothesis: in code\n```') is None
-
-
-def test_codul_serverului_doar_la_source():
-    assert 'def judge' in brief('source')
-    assert 'def judge' not in brief('checks')
 
 
 def test_extrage_ultimul_bloc_python():
@@ -181,12 +229,13 @@ def test_fisierul_env(tmp_path, monkeypatch):
     assert load_env(tmp_path / 'lipsa.env') == []
 
 
-async def test_raportul_arata_desenele(tmp_path):
-    """report.html are fiecare desen al fiecarei sesiuni si referinta omului real"""
-    await Campaign(ScriptedAttacker([NAIVE_GENERATOR]), iterations=2, trials=2, out_dir=tmp_path, say=lambda *_: None).run()
+async def test_raportul_arata_desenele(tmp_path, site):
+    """report.html are fiecare desen al fiecarei sesiuni, referinta omului real si adresa site-ului"""
+    await Campaign(ScriptedAttacker([NAIVE_GENERATOR]), iterations=2, trials=2, out_dir=tmp_path, **site.args).run()
     page = (tmp_path / 'report.html').read_text(encoding='utf-8')
     assert page.count('class="draw"') == 2 * 2 * 4 + 3  # 4 desene pe sesiune + 3 de referinta
-    assert 'Runda 2' in page and 'om real' in page
-    assert 'class="evolution"' in page and 'Jurnalul ipotezelor' in page and 'class="matrix"' in page
+    assert 'Runda 2' in page and 'om real' in page and site.url in page
+    assert 'class="evolution"' in page and 'Jurnalul ipotezelor' in page
+    assert 'class="matrix"' not in page  # site-ul nu spune verificarile
     saved = json.loads((tmp_path / 'campaign.json').read_text(encoding='utf-8'))
     assert len(saved['iterations'][0]['trials'][0]['drawings'][0]['points']) == 120

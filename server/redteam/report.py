@@ -233,21 +233,27 @@ def build(report: dict) -> str:
     speeds = sorted(v for drawing in every for v in _speeds(drawing['points']))
     top_speed = speeds[int(len(speeds) * 0.98)] if speeds else 1
 
+    # campaniile din afara site-ului au `target` si vad doar verdictele; cele vechi vedeau si verificarile
+    outside = bool(report.get('target'))
+    seen = f'site-ul {escape(report["target"])}, doar verdictele' if outside else f'feedback „{escape(report["feedback"])}”'
     parts = [f'<h1>Echipa roșie Ecou</h1><p class="muted">{escape(report["startedAt"])} · model {escape(str(report["model"]))}'
-             f' · feedback „{escape(report["feedback"])}” · {report["trialsPerIteration"]} sesiuni pe rundă · cost ${report["cost"]:.2f}</p>']
+             f' · {seen} · {report["trialsPerIteration"]} sesiuni pe rundă · cost ${report["cost"]:.2f}</p>']
     if report.get('continuedFrom'):
         parts.append(f'<p class="muted">Continuă campania {escape(report["continuedFrom"])} '
                      f'({len(report.get("priorNotebook") or [])} runde învățate înainte).</p>')
     if report.get('stopped'):
         parts.append(f'<p><strong>Oprit:</strong> {escape(report["stopped"])}.</p>')
     if report['iterations']:
-        parts.append('<h2>Evoluția scorului</h2><p class="muted">Media sesiunilor din fiecare rundă (0–100: verificări trecute '
-                     'și verdictul); punctele mici sunt sesiunile, inelul marchează cea mai bună rundă.</p>'
+        meaning = ('verdictul fiecărei sesiuni: om 100, neclar 50, bot 0' if outside
+                   else 'verificări trecute și verdictul')
+        parts.append(f'<h2>Evoluția scorului</h2><p class="muted">Media sesiunilor din fiecare rundă (0–100: {meaning}); '
+                     'punctele mici sunt sesiunile, inelul marchează cea mai bună rundă.</p>'
                      + _evolution_svg(report))
         parts.append('<h2>Jurnalul ipotezelor</h2>' + _notebook_table(report))
-        parts.append('<h2>Ce verificări au căzut, rundă cu rundă</h2>'
-                     '<p class="muted">Câte sesiuni din rundă au picat verificarea. Un rând care se golește = o apărare ocolită.</p>'
-                     + _matrix(report))
+        if not outside:
+            parts.append('<h2>Ce verificări au căzut, rundă cu rundă</h2>'
+                         '<p class="muted">Câte sesiuni din rundă au picat verificarea. Un rând care se golește = o apărare ocolită.</p>'
+                         + _matrix(report))
     parts.append('<p class="legend">Culoarea traseului = viteza: <span class="ramp"></span> lent → rapid '
                  '(aceeași scară pentru tot raportul). Sub fiecare desen: viteza în timp. Punctul = locul de pornire cerut.</p>')
     if reference:

@@ -1,9 +1,9 @@
 import { existingSession, issueToken, loadSession, newSession, onSessionChange } from './api.js';
 import { watchPairLink } from './device-panel.js';
 import { attemptsText, el, probePresentation, showError, verdictBadge } from './ui.js';
-import { enterGuide, verificationStep } from './verification-flow.js';
+import { enterGuide, orderedProbes, verificationStep } from './verification-flow.js';
 
-// Pagina principală: probele, dispozitivul legat și verdictul sesiunii.
+// Pagina principala: probele si verdictul sesiunii.
 
 const RETURN_KEY = 'esti-uman.return';
 const dialog = document.querySelector('#verification');
@@ -35,7 +35,6 @@ const VERDICT_TEXT = {
   bot: 'Automation detected. Verification stopped.',
 };
 
-/** Adresa la care se întoarce omul după verificare, dacă l-a trimis un site. */
 const returnUrl = () => sessionStorage.getItem(RETURN_KEY);
 
 function probeCard({ probe, index, status }, total) {
@@ -43,7 +42,7 @@ function probeCard({ probe, index, status }, total) {
   const done = probe.result !== null;
   let state = el('span', { class: 'badge', text: 'Not started' });
   if (probe.status === 'active') state = el('span', { class: 'badge', text: 'In progress' });
-  else if (done) state = verdictBadge(probe.result.verdict, '', probe.result.message);
+  else if (done) state = verdictBadge(probe.result.verdict, '', probe.result.message ?? (probe.result.verdict === 'unclear' ? 'Wrong answer' : undefined));
 
   const action =
     status === 'pending'
@@ -59,6 +58,25 @@ function probeCard({ probe, index, status }, total) {
     probe.inconclusiveAttemptsLeft === 0
       ? el('p', { class: 'muted small', text: 'Inconclusive result limit reached.' })
       : el('div', { class: 'row spread' }, action, el('span', { class: 'muted small', text: attemptsText(probe.attemptsLeft) })),
+  );
+}
+
+function progressList(session, current) {
+  return el(
+    'ol',
+    { class: 'progress', 'aria-label': 'Challenges' },
+    orderedProbes(session).map((probe) => {
+      const passed = probe.result?.verdict === 'human';
+      let state = 'upcoming';
+      if (passed) state = 'passed';
+      else if (probe.id === current?.id) state = 'current';
+      return el(
+        'li',
+        { 'data-state': state, 'aria-current': state === 'current' ? 'step' : null },
+        passed ? el('span', { class: 'tick', 'aria-hidden': 'true', text: '✓' }) : null,
+        el('span', { text: passed ? `${probePresentation(probe).title} passed` : probePresentation(probe).title }),
+      );
+    }),
   );
 }
 
@@ -88,14 +106,25 @@ function render(session) {
   const back = returnUrl();
   nodes.origin.hidden = !back;
   if (back) {
-    // Adresa vine din URL, deci poate fi orice. Serverul decide la final dacă e permisă.
     const site = URL.canParse(back) ? new URL(back).host : back;
     nodes.origin.textContent = `Verification requested by ${site}.`;
   }
   const step = verificationStep(session);
   title.textContent = step.status === 'bot' ? 'Access denied' : initialTitle;
-  nodes.probes.replaceChildren(...(step.probe ? [probeCard(step, session.probes.length)] : []));
+  nodes.probes.replaceChildren(
+    ...(step.status === 'bot' ? [] : [progressList(session, step.probe)]),
+    ...(step.probe ? [probeCard(step, session.probes.length)] : []),
+  );
   renderVerdict(step.status);
+}
+
+function showDenied(error) {
+  if (error?.code !== 'access_denied') return false;
+  showVerification();
+  title.textContent = 'Access denied';
+  nodes.probes.replaceChildren();
+  renderVerdict('bot');
+  return true;
 }
 
 async function goBack(back) {
@@ -127,15 +156,13 @@ async function startVerification() {
     await newSession();
     location.assign('/?verification=1');
   } catch (error) {
-    showError(error);
+    if (!showDenied(error)) showError(error);
   } finally {
     starting = false;
   }
 }
 
 async function main() {
-  // Un site care cere verificarea trimite omul aici cu ?return=<adresa lui>.
-  // Fiecare cerere primește o sesiune nouă: un verdict vechi nu se refolosește.
   const params = new URLSearchParams(location.search);
   const requested = params.get('return');
   if (requested) {
@@ -156,7 +183,7 @@ async function main() {
   showVerification();
   renderVerdict('pending');
   render(await loadSession());
-  await watchPairLink(render); // linkul helperului de luminozitate pornit separat
+  await watchPairLink(render);
 
   async function refresh() {
     try {
@@ -171,4 +198,4 @@ async function main() {
   });
 }
 
-main().catch(showError);
+main().catch((error) => { if (!showDenied(error)) showError(error); });
