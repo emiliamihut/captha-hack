@@ -1,7 +1,8 @@
 """Desenul fata de figurile ideale (cerc, inima, stea), in doua feluri:
 
   distance_from_ideal  cat de exact e desenul; o mana nu nimereste figura din manual
-  resemblance          cu care figura seamana, ca sa stim daca s-a desenat ce s-a cerut
+  resemblance          cu care figura seamana si cum coteste linia, ca sa stim daca s-a
+                       desenat ce s-a cerut
 """
 
 from __future__ import annotations
@@ -119,6 +120,8 @@ RING = 480
 MAX_STRETCH = 4
 CORNER_SPAN = 2
 CORNER_DEG = 80
+# De la atatea grade in sus, coltul e un varf, ca la o stea.
+POINT_DEG = 100
 
 
 def _round(value: float) -> int:
@@ -175,22 +178,43 @@ def _routes_of(shape: str) -> np.ndarray:
     return _routes[shape]
 
 
-def _sharp_corners(path) -> int:
-    """Cate colturi ascutite are traseul: locuri in care linia isi schimba brusc directia."""
-    turns = []
+def _wrap(angle: float) -> float:
+    return math.atan2(math.sin(angle), math.cos(angle))
+
+
+def _turning(path):
+    """Cum coteste linia: cate colturi ascutite are, cate dintre ele sunt varfuri intoarse
+    in aceeasi parte (cele intoarse invers se scad) si cate grade coteste lin, in afara
+    colturilor. Un cerc coteste doar lin; o stea, doar in varfuri, toate in aceeasi parte."""
+    last = len(path) - 1
+    heading = [math.atan2(path[i + 1][1] - path[i][1], path[i + 1][0] - path[i][0]) for i in range(last)]
+    # cu cat se schimba directia in fiecare punct, cu semn
+    step = [0.0] + [_wrap(heading[i] - heading[i - 1]) * (180 / math.pi) for i in range(1, last)] + [0.0]
+    turns = {}
     for i in range(CORNER_SPAN, len(path) - CORNER_SPAN):
         before = math.atan2(path[i][1] - path[i - CORNER_SPAN][1], path[i][0] - path[i - CORNER_SPAN][0])
         after = math.atan2(path[i + CORNER_SPAN][1] - path[i][1], path[i + CORNER_SPAN][0] - path[i][0])
-        turns.append(abs(math.atan2(math.sin(after - before), math.cos(after - before))) * (180 / math.pi))
-    # un colt e varful unei intoarceri, nu fiecare punct din ea
-    found = 0
-    for i, turn in enumerate(turns):
+        turns[i] = abs(_wrap(after - before)) * (180 / math.pi)
+    corners = 0
+    one_way = other_way = 0
+    cornered = set()
+    for i, turn in turns.items():
         if turn < CORNER_DEG:
             continue
-        near = range(max(0, i - CORNER_SPAN), min(len(turns), i + CORNER_SPAN + 1))
-        if all(turns[k] < turn or (turns[k] == turn and k >= i) for k in near):
-            found += 1
-    return found
+        # un colt e varful unei intoarceri, nu fiecare punct din ea
+        near = range(max(CORNER_SPAN, i - CORNER_SPAN), min(len(path) - CORNER_SPAN, i + CORNER_SPAN + 1))
+        if not all(turns[k] < turn or (turns[k] == turn and k >= i) for k in near):
+            continue
+        corners += 1
+        own = [k for k in range(i - CORNER_SPAN, i + CORNER_SPAN + 1) if 0 < k < last and k not in cornered]
+        cornered.update(own)
+        swing = sum(step[k] for k in own)
+        if swing >= POINT_DEG:
+            one_way += 1
+        elif swing <= -POINT_DEG:
+            other_way += 1
+    smooth = sum(abs(step[k]) for k in range(len(path)) if k not in cornered)
+    return corners, abs(one_way - other_way), smooth
 
 
 def resemblance(points):
@@ -198,14 +222,19 @@ def resemblance(points):
     0 = aceeasi figura, 1 = nimic in comun. Nu conteaza unde, cat de mare, cat de turtita,
     in ce sens sau din ce punct al figurii a fost desenata.
 
-    Intoarce { circle, heart, star, corners, stretch } sau None pentru un desen fara lungime.
+    Intoarce { circle, heart, star, corners, points, round, stretch } sau None pentru un
+    desen fara lungime. corners, points si round spun cum coteste linia (vezi _turning).
     """
     path = _resample(points)
     drawn = _level(path) if path else None
     if not drawn:
         return None
     _, _, major, minor, _ = _spread(path)
-    result = {'corners': _sharp_corners(path), 'stretch': math.sqrt(major / minor) if minor > 0 else math.inf}
+    corners, points_one_way, smooth = _turning(path)
+    result = {
+        'corners': corners, 'points': points_one_way, 'round': smooth,
+        'stretch': math.sqrt(major / minor) if minor > 0 else math.inf,
+    }
     line = np.array(drawn)
     for shape in OUTLINES:
         routes = _routes_of(shape)

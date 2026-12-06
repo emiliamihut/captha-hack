@@ -298,7 +298,7 @@ class EcouProbe:
         # tinut minte abia dupa salvare: un raspuns retrimis dupa o eroare nu e o redare
         for attempt in attempts:
             memory.remember(attempt['points'])
-        note = 'Desenele au fost analizate.' if judged['respected'] else 'Cel puțin un desen nu seamănă cu figura cerută.'
+        note = 'Desenele au fost analizate.' if judged['respected'] else 'Desenele nu seamănă destul cu figurile cerute.'
         return {
             'preview': {
                 'verdict': verdict,

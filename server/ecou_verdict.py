@@ -13,6 +13,9 @@ se da pe toate desenele la un loc.
     sau mai multe e un indiciu slab: un program greseste la fel de fiecare data, o mana nu
   - "human" cere o inregistrare completa, cel mult un indiciu slab si destule
     verificari trecute
+  - desenele trebuie sa fie figurile cerute, macar pe aproape ('wrong' = nu e figura
+    ceruta). Un desen gresit nu e semn de program, dar cu mai mult de unul proba nu e
+    trecuta: altfel ar trece oricine deseneaza la intamplare
   - restul e "unclear"
 Pragurile vin din desene reale facute pe trackpad si din imitatorii din teste; cu mai
 multe desene, de pe mai multe dispozitive, trebuie masurate din nou.
@@ -37,18 +40,27 @@ PER_ROUND = 2
 # Sub aceasta distanta de figura ideala, desenul e prea exact pentru o mana. Desenele
 # reale masurate stau la cel putin 0.06 (cerc) si 0.10 (inima, stea).
 IDEAL_LIMIT = {'circle': 0.04, 'heart': 0.08, 'star': 0.08}
-# Ce inseamna ca desenul e figura ceruta: cat de mult poate sa se abata de la ea si cate
-# colturi ascutite are. Desenele reale masurate: abatere pana la 0.12 (cerc), 0.37
-# (inima), 0.54 (stea); colturi 0 (cerc), 1-3 (inima), 3-5 (stea).
+# Ce inseamna ca desenul e figura ceruta: cat de mult poate sa se abata de la ea (limit),
+# cate colturi ascutite are (corners), cate grade coteste lin (round) si cate varfuri
+# intoarse in aceeasi parte are (points). Un cerc e rotund si fara colturi; o inima are
+# lobi rotunzi si cel putin un colt; o stea are cel putin trei varfuri, toate intoarse la fel.
+# Desenele reale masurate: abatere pana la 0.12 (cerc), 0.37 (inima), 0.62 (stea);
+# colturi 0 (cerc), 1-3 (inima), 3-5 (stea); cotit lin peste 330 (cerc) si 280 (inima).
 FIGURE = {
-    'circle': {'limit': 0.18, 'corners': (0, 1)},
-    'heart': {'limit': 0.48, 'corners': (1, math.inf)},
-    'star': {'limit': 0.65, 'corners': (3, math.inf)},
+    'circle': {'limit': 0.18, 'corners': (0, 1), 'round': 240, 'points': 0},
+    'heart': {'limit': 0.48, 'corners': (1, math.inf), 'round': 200, 'points': 0},
+    'star': {'limit': 0.65, 'corners': (3, math.inf), 'round': 0, 'points': 3},
 }
-# Figura ceruta trebuie sa fie si cea cu care desenul seamana cel mai bine, cu atata
-# avans fata de celelalte. Desenele reale au cel putin 1.27; altceva decat s-a cerut, sub 1.1.
+# Desenul e sigur figura ceruta daca seamana cu ea mai bine decat cu oricare alta figura
+# care ar putea fi, cu atata avans. Cu avans mai mic, sau cu abaterea putin peste limita
+# (FIGURE_SLACK), e "pe aproape": nu e socotit gresit, dar nici trecut.
 FIGURE_LEAD = 1.15
+FIGURE_SLACK = 1.1
 FIGURE_STRETCH = 4
+# Atatea desene gresite se iarta, daca sunt cel putin FORGIVEN_FROM desene: o mana mai
+# scapa un desen, dar o proba facuta din figuri la intamplare nu trece.
+FORGIVEN = 1
+FORGIVEN_FROM = 3
 GRID_MS = 16
 # Un traseu mai lung de atat nu e un desen facut pe ecran; verificarea colturilor,
 # care il parcurge pas cu pas, nu il mai judeca.
@@ -324,23 +336,35 @@ def _no_ruler(points):
     return _bot(straightest, 2) if straightest < 0.02 else _human(straightest)
 
 
-def _is_the_asked_figure(points, shape):
-    """Desenul trebuie sa fie figura ceruta, nu o linie, o mazgaleala sau alta figura: seamana
-    destul cu ea, mai bine decat cu celelalte, si are colturile ei. Valoarea e avansul
-    fata de cea mai apropiata alta figura."""
-    asked = FIGURE.get(shape) if isinstance(shape, str) else None
-    seen = resemblance(points) if asked else None
-    if not seen:
-        return _none()
-    rival = min(seen[other] for other in FIGURE if other != shape)
-    lead = rival / max(seen[shape], 1e-9)
-    fits = (
-        seen[shape] <= asked['limit']
-        and lead >= FIGURE_LEAD
-        and seen['stretch'] <= FIGURE_STRETCH
-        and asked['corners'][0] <= seen['corners'] <= asked['corners'][1]
+def _could_be(seen, shape) -> bool:
+    """Desenul ar putea fi figura aceasta: seamana destul cu ea si coteste ca ea."""
+    figure = FIGURE[shape]
+    return (
+        seen[shape] <= figure['limit'] * FIGURE_SLACK
+        and figure['corners'][0] <= seen['corners'] <= figure['corners'][1]
+        and seen['round'] >= figure['round']
+        and seen['points'] >= figure['points']
     )
-    return _human(lead) if fits else _wrong(lead)
+
+
+def _grade(seen, shape):
+    """Cat de sigur e desenul figura ceruta: 'human' = sigur, 'none' = pe aproape, 'wrong' =
+    nu e ea (o linie, o mazgaleala, alta figura). Valoarea e avansul fata de cea mai
+    apropiata alta figura care ar putea fi; None daca nu e niciuna."""
+    if seen['stretch'] > FIGURE_STRETCH or not _could_be(seen, shape):
+        return _wrong(None)
+    rivals = [seen[other] for other in FIGURE if other != shape and _could_be(seen, other)]
+    lead = min(rivals) / max(seen[shape], 1e-9) if rivals else None
+    if lead is not None and lead < 1 / FIGURE_LEAD:
+        return _wrong(lead)
+    sure = seen[shape] <= FIGURE[shape]['limit'] and (lead is None or lead >= FIGURE_LEAD)
+    return _human(lead) if sure else _none(lead)
+
+
+def _is_the_asked_figure(points, shape):
+    """Desenul trebuie sa fie figura ceruta, macar pe aproape."""
+    seen = resemblance(points) if isinstance(shape, str) and shape in FIGURE else None
+    return _grade(seen, shape) if seen else _none()
 
 
 def _closeness(points, shape):
@@ -706,8 +730,10 @@ def judge(record: dict) -> dict:
     passed = sum(1 for check in checks if check['state'] == 'human')
     score = passed / len(checks)
 
-    # proba cere figurile acelea: fara ele nu e trecuta, oricat de omeneasca ar fi miscarea
-    respected = all(check['state'] != 'wrong' for check in checks)
+    # proba cere figurile acelea: fara ele nu e trecuta, oricat de omeneasca ar fi miscarea.
+    # Un singur desen gresit se iarta.
+    figures = [check['state'] for check in checks if check['id'] == 'figure' and check['state'] != 'none']
+    respected = figures.count('wrong') <= (FORGIVEN if len(figures) >= FORGIVEN_FROM else 0)
 
     verdict = 'unclear'
     if impossible or weight >= BOT_WEIGHT:

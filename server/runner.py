@@ -86,7 +86,7 @@ class Runner:
         if needs_device:
             device = self._devices.describe(session)
             if not device or not device['connected']:
-                raise HttpError(409, 'device_required', 'Leagă mai întâi un dispozitiv: scanează codul QR cu telefonul.')
+                raise HttpError(409, 'device_required', 'Niciun dispozitiv legat. Proba are nevoie de dispozitivul pe care ești: trackpadul laptopului, prin helper, sau telefonul.')
             # conectat, dar inca nu poate reda proba: browserul nu vibreaza deloc (iPhone)
             # sau omul nu a atins inca ecranul
             if probe.id == 'brightness':
@@ -97,11 +97,10 @@ class Runner:
                 raise HttpError(
                     409,
                     'device_cannot_vibrate',
-                    'Dispozitivul legat nu poate vibra (pe iPhone, niciun browser nu poate). '
-                    'Leagă un telefon Android sau pornește helperul de trackpad.',
+                    'Dispozitivul legat nu poate vibra. Proba haptică merge pe trackpadul unui MacBook sau pe un telefon Android.',
                 )
             if not device['ready']:
-                raise HttpError(409, 'device_not_ready', 'Dispozitivul nu e pregătit. Pe telefon, atinge „Pregătește vibrațiile”.')
+                raise HttpError(409, 'device_not_ready', 'Dispozitivul nu e pregătit. Dacă e un telefon, atinge pe el „Pregătește vibrațiile”.')
             # prea multe probe la rand fara un "human": cine ghiceste asteapta tot mai mult
             wait_ms = self._devices.cooldown_ms(session)
             if wait_ms > 0:

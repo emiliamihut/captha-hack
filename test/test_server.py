@@ -701,6 +701,48 @@ async def test_paginile_si_fisierele_comune(boot):
     assert isinstance(info.body['helperApp'], bool)
 
 
+async def test_browserul_nu_ramane_cu_fisiere_vechi(boot):
+    """browserul reverifică fișierele la fiecare încărcare, iar unul rămas cu copii vechi le aruncă"""
+    app = await boot()
+    # fara antet, browserul ghiceste cat sa pastreze fisierul si amesteca pagini noi cu scripturi vechi
+    for route in ('/', '/haptic/', '/haptic', '/privacy.html', '/css/base.css', '/js/api.js', '/shared/verdict.js',
+                  '/socket.io/socket.io.esm.min.js', '/fonts/inter.woff2', '/nu-exista'):
+        assert (await app.get(route)).headers['Cache-Control'] == 'no-cache', route
+    assert (await app.api('GET', '/info')).headers['Cache-Control'] == 'no-store'
+
+    # copia la zi: raspuns scurt, fara nimic de aruncat
+    page = await app.get('/')
+    assert 'Clear-Site-Data' not in page.headers
+    held = {'If-None-Match': page.headers['ETag'], 'If-Modified-Since': page.headers['Last-Modified']}
+    same = await app.get('/', headers=held)
+    assert same.status == 304
+    assert same.body == b''
+    assert same.headers['Cache-Control'] == 'no-cache'
+    assert 'Clear-Site-Data' not in same.headers
+    script = await app.get('/js/api.js')
+    assert (await app.get('/js/api.js', headers={'If-None-Match': script.headers['ETag']})).status == 304
+
+    # o pagina mai veche decat fisierul: browserul arunca tot ce a pastrat de la site
+    old = await app.get('/', headers={'If-None-Match': '"veche"', 'If-Modified-Since': 'Thu, 01 Jan 2026 00:00:00 GMT'})
+    assert old.status == 200
+    assert old.body == page.body
+    assert old.headers['Clear-Site-Data'] == '"cache"'
+    assert (await app.get('/ecou/', headers={'If-Modified-Since': 'Thu, 01 Jan 2026 00:00:00 GMT'})).headers['Clear-Site-Data'] == '"cache"'
+    # la fel la reincarcarea completa (Cmd+Shift+R)
+    hard = await app.get('/', headers={'Cache-Control': 'no-cache', 'Pragma': 'no-cache'})
+    assert hard.status == 200
+    assert hard.headers['Clear-Site-Data'] == '"cache"'
+    # doar paginile cer asta, nu fiecare fisier
+    for headers in ({'If-Modified-Since': 'Thu, 01 Jan 2026 00:00:00 GMT'}, {'Cache-Control': 'no-cache'}):
+        changed = await app.get('/js/api.js', headers=headers)
+        assert changed.status == 200
+        assert 'Clear-Site-Data' not in changed.headers
+    # o data stricata in antet nu strica raspunsul
+    odd = await app.get('/', headers={'If-Modified-Since': 'ieri'})
+    assert odd.status == 200
+    assert 'Clear-Site-Data' not in odd.headers
+
+
 async def test_descarcarea_aplicatiei_helper(boot, tmp_path):
     """aplicația helper se descarcă doar dacă a fost construită, și dintr-un dosar cu punct"""
     file = tmp_path / '.cache' / 'app' / 'EstiUman-Helper-mac.zip'

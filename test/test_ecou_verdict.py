@@ -5,7 +5,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from harness import FIXTURES, human_session
 from server.ecou_replay import ReplayMemory
-from server.ecou_verdict import judge
+from server.ecou_verdict import _grade, judge
 from server.shared import to_json
 
 
@@ -317,11 +317,17 @@ def test_desenul_trebuie_sa_fie_figura_ceruta():
     assert states(judge(swapped), 'figure') == ['wrong'] * 4
     assert judge(swapped)['verdict'] == 'unclear'
 
-    # un singur desen gresit ajunge: aceeasi miscare, dar pe alt traseu decat o stea
+    # aceeasi miscare, dar pe alt traseu decat figura ceruta
     def square(u):
         side = min(3, math.floor(u * 4))
         part = u * 4 - side
         return [value * 120 for value in ([part, 0], [1, part], [1 - part, 1], [0, 1 - part])[side]]
+
+    def triangle(u):
+        side = min(2, math.floor(u * 3))
+        part = u * 3 - side
+        corners = [[0, 0], [120, 0], [60, 100], [0, 0]]
+        return [corners[side][axis] + part * (corners[side + 1][axis] - corners[side][axis]) for axis in (0, 1)]
 
     routes = {
         'line': lambda u: [u * 180, u * 30],
@@ -329,19 +335,77 @@ def test_desenul_trebuie_sa_fie_figura_ceruta():
         'two loops': lambda u: [60 - 60 * math.cos(4 * math.pi * u), 60 * math.sin(4 * math.pi * u)],
         'spiral': lambda u: [(1 - u) * 80 * math.cos(6 * math.pi * u) - 80, (1 - u) * 80 * math.sin(6 * math.pi * u)],
         'square': square,
+        # colturi fara lobi rotunzi: nu sunt inimi
+        'V': lambda u: [u * 120, 160 * abs(u - 0.5)],
+        'triangle': triangle,
     }
-    for name, route in routes.items():
-        session = human()
-        points = session['attempts'][2]['points']
+
+    def redrawn(session, index, route):
+        points = session['attempts'][index]['points']
         start = [points[0]['x'], points[0]['y']]
         walked = walked_along(points)
         for point, length in zip(points, walked):
             x, y = route(length / walked[-1])
             point['x'] = start[0] + x - route(0)[0]
             point['y'] = start[1] + y - route(0)[1]
-        outcome = judge(session)
-        assert states(outcome, 'figure') == ['human', 'human', 'wrong', 'human'], name
-        assert outcome['verdict'] != 'human', name
+
+    for shapes in (('circle', 'star'), ('circle', 'heart')):
+        for name, route in routes.items():
+            # un singur desen gresit din patru se iarta: o mana mai scapa un desen
+            once = human(shapes)
+            redrawn(once, 2, route)
+            outcome = judge(once)
+            assert states(outcome, 'figure') == ['human', 'human', 'wrong', 'human'], (shapes, name)
+            assert outcome['respected'] is True, (shapes, name)
+            # liniile trase cu rigla sunt prinse de alte verificari; cele curbe nu
+            if name in ('two loops', 'spiral'):
+                assert outcome['verdict'] == 'human', (shapes, name)
+
+            # doua nu: altfel ar trece si cine deseneaza la intamplare
+            twice = human(shapes)
+            redrawn(twice, 2, route)
+            redrawn(twice, 3, route)
+            outcome = judge(twice)
+            assert states(outcome, 'figure') == ['human', 'human', 'wrong', 'wrong'], (shapes, name)
+            assert outcome['respected'] is False, (shapes, name)
+            assert outcome['verdict'] != 'human', (shapes, name)
+
+
+def test_figura_pe_aproape():
+    """verdict: figura cerută poate fi „pe aproape”; doar ce nu e figura e greșit"""
+    circle = {'circle': 0.10, 'heart': 0.20, 'star': 0.30, 'corners': 0, 'points': 0, 'round': 360, 'stretch': 1.2}
+    heart = {'circle': 0.40, 'heart': 0.25, 'star': 0.45, 'corners': 2, 'points': 1, 'round': 400, 'stretch': 1.3}
+    star = {'circle': 0.90, 'heart': 0.85, 'star': 0.40, 'corners': 4, 'points': 4, 'round': 80, 'stretch': 1.2}
+    assert _grade(circle, 'circle')['state'] == 'human'
+    assert _grade(heart, 'heart')['state'] == 'human'
+    assert _grade(star, 'star')['state'] == 'human'
+    assert [_grade(seen, shape)['state'] for seen, shape in ((circle, 'heart'), (circle, 'star'), (heart, 'circle'),
+                                                             (heart, 'star'), (star, 'circle'), (star, 'heart'))] == ['wrong'] * 6
+
+    # un cerc lasat deschis seamana aproape la fel de bine cu o inima, dar fara colt nu poate
+    # fi inima: ramane sigur cerc
+    assert _grade({**circle, 'circle': 0.12, 'heart': 0.13}, 'circle')['state'] == 'human'
+    # cu un colt ar putea fi oricare dintre ele: pe aproape, la amandoua
+    hooked = {**circle, 'circle': 0.12, 'heart': 0.13, 'corners': 1}
+    assert _grade(hooked, 'circle')['state'] == 'none'
+    assert _grade(hooked, 'heart')['state'] == 'none'
+    # alta figura i se potriveste clar mai bine: gresit
+    assert _grade({**hooked, 'circle': 0.08, 'heart': 0.16}, 'heart')['state'] == 'wrong'
+
+    # putin peste limita: pe aproape; mult peste: gresit
+    assert _grade({**star, 'star': 0.70}, 'star')['state'] == 'none'
+    assert _grade({**star, 'star': 0.80}, 'star')['state'] == 'wrong'
+    # ce face figura sa fie ea nu se negociaza: varfurile stelei, lobii inimii, rotundul cercului
+    assert _grade({**star, 'points': 2}, 'star')['state'] == 'wrong'
+    assert _grade({**heart, 'round': 90}, 'heart')['state'] == 'wrong'
+    assert _grade({**heart, 'corners': 0}, 'heart')['state'] == 'wrong'
+    assert _grade({**circle, 'round': 170}, 'circle')['state'] == 'wrong'
+    assert _grade({**circle, 'stretch': 6}, 'circle')['state'] == 'wrong'
+
+    # sesiune reala respinsa candva pentru un cerc lasat deschis
+    outcome = judge(saved('open-circle'))
+    assert states(outcome, 'figure') == ['human'] * 4
+    assert outcome['verdict'] == 'human'
 
 
 def test_punctele_de_pornire():

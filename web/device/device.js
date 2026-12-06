@@ -1,6 +1,7 @@
 import { io } from '/socket.io/socket.io.esm.min.js';
-import { VERSION, answerChallenge, generateDeviceKey, publicKeyOf } from '/shared/device-channel.js';
+import { VERSION, answerChallenge, publicKeyOf } from '/shared/device-channel.js';
 import { digitPattern } from '/shared/haptic.js';
+import { KEY_KEY, deviceKeys } from '/js/device-keys.js';
 import { el, showError } from '/js/ui.js';
 
 // Pagina de dispozitiv: telefonul (sau orice alt browser) care primește ce trimit probele
@@ -18,9 +19,6 @@ import { el, showError } from '/js/ui.js';
 //               'device:pair'    tokenul din QR (/device/#pair=…), cu confirmare { ok, error }
 //   haptics: false = nu poate vibra deloc (iPhone); lipsa inseamna ca poate
 
-const KEY_KEY = 'esti-uman.device-key'; // cheia de inscriere, pana cand serverul ne primeste
-const KEY_DB = 'esti-uman';
-
 const nodes = {
   connection: document.querySelector('#connection'),
   unsupported: document.querySelector('#unsupported'),
@@ -32,33 +30,6 @@ const nodes = {
   debug: document.querySelector('#debug'),
   log: document.querySelector('#log'),
 };
-
-/** O cerere IndexedDB ca promisiune. */
-const settled = (request) =>
-  new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-
-/**
- * Cheile dispozitivului. Cea privata sta in IndexedDB si nu poate fi scoasa din browser.
- * null = browserul nu are WebCrypto aici (http in afara localhost).
- */
-async function deviceKeys() {
-  if (!globalThis.crypto?.subtle) return null;
-  try {
-    const opening = indexedDB.open(KEY_DB, 1);
-    opening.onupgradeneeded = () => opening.result.createObjectStore('keys');
-    const db = await settled(opening);
-    const saved = await settled(db.transaction('keys').objectStore('keys').get('device'));
-    if (saved) return saved;
-    const made = await generateDeviceKey();
-    await settled(db.transaction('keys', 'readwrite').objectStore('keys').put(made, 'device'));
-    return made;
-  } catch {
-    return generateDeviceKey(); // fara IndexedDB (navigare privata): chei doar pentru vizita asta
-  }
-}
 
 // Linkul poate aduce #key=… (cheia serverului) si #pair=… (legarea din QR). Le scoatem din
 // adresa, ca o reincarcare sa nu refoloseasca tokenul.

@@ -16,7 +16,8 @@
     "trackpad": "node helpers/trackpad/trackpad.js",
     "app": "node scripts/python.js helpers/trackpad/app/build.py",
     "brightness": "node helpers/brightness/brightness.js",
-    "test": "node scripts/python.js -m pytest"
+    "test": "node scripts/python.js -m pytest",
+    "redteam": "node scripts/python.js -m server.redteam"
   },
   "dependencies": {
     "express": "^5.3.0",

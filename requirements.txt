@@ -8,6 +8,9 @@ segno>=1.6
 numpy>=2.0,<3
 scipy>=1.13,<2
 
+# Echipa rosie (python -m server.redteam)
+anthropic>=0.125
+
 # Teste (python -m pytest)
 pytest>=8
 pytest-asyncio>=0.24

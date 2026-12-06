@@ -1,5 +1,6 @@
 import { loadSession, onSessionChange } from '/js/api.js';
-import { deviceAddress, devicePanel, watchPairLink } from '/js/device-panel.js';
+import { ON_PHONE, OTHER_DEVICE, deviceAddress, devicePanel, watchPairLink } from '/js/device-panel.js';
+import { armOwnDevice, ownDeviceLinked, replayOwnDevice } from '/js/own-device.js';
 import { openProbe } from '/js/probe.js';
 import { el } from '/js/ui.js';
 
@@ -11,10 +12,11 @@ import { el } from '/js/ui.js';
 const probe = await openProbe('haptic');
 let step = null; // pasul curent: { keys, busy, timer }
 
-// Dispozitivul se leaga direct de aici: QR pentru telefon, link sau cod pentru trackpad.
+// Dispozitivul se leaga direct de aici, singur: trackpadul acestui laptop, prin helperul lui,
+// sau telefonul Android pe care e deschisa pagina.
 // Panoul arata ce e legat si sta ascuns cat timp se raspunde la cifre.
 const panel = document.querySelector('#device-panel');
-const showDevice = devicePanel(panel, { address: await deviceAddress(), onSession: (session) => showDevice(session) });
+const showDevice = devicePanel(panel, { address: await deviceAddress(), onSession: (session) => showDevice(session), need: 'haptics' });
 
 function syncPanel() {
   panel.hidden = step !== null;
@@ -30,13 +32,18 @@ onSessionChange(async () => {
   }
 });
 
+// unde se simt vibratiile
+let hold = 'Ține un deget pe trackpad.';
+if (ON_PHONE) hold = 'Ține telefonul în mână.';
+else if (OTHER_DEVICE) hold = 'Ține telefonul în mână sau un deget pe trackpad.';
+
 function showStart(label = 'Pornește proba') {
   clearTimeout(step?.timer);
   step = null;
   syncPanel();
   probe.stage.replaceChildren(
     el('p', {
-      text: 'Ține telefonul în mână sau un deget pe trackpad. Pentru fiecare cifră simți între 1 și 5 vibrații scurte, apoi apeși aici cifra simțită (merg și tastele 1–5).',
+      text: `${hold} Pentru fiecare cifră simți între 1 și 5 vibrații scurte, apoi apeși aici cifra simțită${ON_PHONE ? '' : ' (merg și tastele 1–5)'}.`,
     }),
     el('button', { class: 'btn primary', type: 'button', text: label, onclick: begin }),
   );
@@ -44,6 +51,8 @@ function showStart(label = 'Pornește proba') {
 
 async function begin() {
   try {
+    // atingerea de acum ii da telefonului voie sa vibreze
+    if (ownDeviceLinked()) await armOwnDevice();
     const { challenge } = await probe.start();
     showStep(challenge);
   } catch (error) {
@@ -61,6 +70,18 @@ function showStep({ step: number, length, maxDigit, windowMs }) {
     el('p', { class: 'prompt', text: 'Câte vibrații ai simțit?' }),
     el('div', { class: 'keys' }, keys),
     el('div', { class: 'timebar', 'aria-hidden': 'true' }, el('span', { style: `animation-duration: ${windowMs}ms` })),
+    // pe telefon, cifra se poate simti inca o data
+    ownDeviceLinked()
+      ? el('button', {
+          class: 'btn',
+          type: 'button',
+          text: 'Simte din nou',
+          onclick: (event) => {
+            replayOwnDevice();
+            event.currentTarget.disabled = true;
+          },
+        })
+      : null,
   );
   step = { keys, busy: false, timer: setTimeout(timeUp, windowMs) };
   syncPanel();
