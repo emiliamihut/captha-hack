@@ -89,6 +89,7 @@ function startButton(label) {
       await askMotion();
       const { challenge } = await probe.start();
       showChallenge(challenge);
+      outcome.replaceChildren();
     } catch (error) {
       outcome.hidden = outcomeWasHidden;
       probe.showError(error.code === 'no_attempts_left' ? 'No attempts remaining.' : 'Could not start verification.');
@@ -165,9 +166,14 @@ async function submit(payload) {
   outcome.hidden = false;
   try {
     const { result, attemptsLeft } = await probe.submit(payload);
-    outcome.replaceChildren(el('div', { class: 'row spread' },
+    const retry = attemptsLeft > 0 ? startButton('Try again') : null;
+    const hint = result.verdict === 'bot' && retry ? el('p', {
+      class: 'muted small', text: 'Draw each shape yourself and follow the on-screen instructions.',
+    }) : null;
+    outcome.replaceChildren(el('div', { class: hint ? 'stack' : 'row spread' },
       verdictBadge(result.verdict, 'large', result.message),
-      attemptsLeft > 0 ? startButton('Try again') : null,
+      hint,
+      retry,
     ));
   } catch (error) {
     // serverul n-a raspuns sau s-a incurcat: proba e inca deschisa, desenele se pot retrimite

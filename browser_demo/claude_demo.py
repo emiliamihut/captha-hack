@@ -16,6 +16,7 @@ from browser_use import ActionResult, Agent, Browser, ChatAnthropic, Tools
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MODEL = "claude-sonnet-5-5"
 START_LABEL = "Start verification"
+RETRY_LABEL = "Try again"
 RESULT_PANEL = '#outcome [data-verdict]'
 
 
@@ -85,61 +86,84 @@ async def run_demo(args: argparse.Namespace, api_key: str | None, model: str) ->
                         await route.abort()
 
                 await context.route("**/*", local_requests)
-                await page.goto(f"{origin}/", wait_until="domcontentloaded", timeout=10_000)
+                path = "/" if args.claude or args.smoke else "/ecou/"
+                await page.goto(f"{origin}{path}", wait_until="domcontentloaded", timeout=10_000)
 
                 if args.smoke:
                     print(await open_ecou(page, origin))
                     return
 
-                claude = ChatAnthropic(model=model, api_key=api_key, timeout=30, max_retries=1)
-                settings = dict(
-                    llm=claude, browser=browser, max_actions_per_step=1, max_failures=2,
-                    step_timeout=60, enable_planning=False, use_judge=False,
-                )
-                navigator = Agent(
-                    task="Folosește open_ecou_page pentru a deschide Ecou. După aceea "
-                    "încheie cu done și spune pe scurt în română ce buton trebuie apăsat.",
-                    tools=demo_tools(page, origin, read_only=False), **settings,
-                )
-                navigation = await navigator.run(max_steps=4)
-                if page.url != f"{origin}/ecou/":
-                    errors = [error for error in navigation.errors() if error]
-                    raise RuntimeError(errors[-1] if errors else "Claude nu a deschis pagina Ecou.")
+                if args.claude:
+                    claude = ChatAnthropic(model=model, api_key=api_key, timeout=30, max_retries=1)
+                    settings = dict(
+                        llm=claude, browser=browser, max_actions_per_step=1, max_failures=2,
+                        step_timeout=60, enable_planning=False, use_judge=False,
+                    )
+                    navigator = Agent(
+                        task="Folosește open_ecou_page pentru a deschide Ecou. După aceea "
+                        "încheie cu done și spune pe scurt în română ce buton trebuie apăsat.",
+                        tools=demo_tools(page, origin, read_only=False), **settings,
+                    )
+                    navigation = await navigator.run(max_steps=4)
+                    if page.url != f"{origin}/ecou/":
+                        errors = [error for error in navigation.errors() if error]
+                        raise RuntimeError(errors[-1] if errors else "Claude nu a deschis pagina Ecou.")
 
-                print(f"\nPreia browserul, apasă «{START_LABEL}», desenează fiecare figură de două ori "
-                      "și apasă «Submit drawings».", flush=True)
-                await page.locator(RESULT_PANEL).wait_for(state="visible", timeout=300_000)
+                await page.get_by_role("button", name=START_LABEL, exact=True).wait_for(state="visible", timeout=10_000)
 
-                reporter = Agent(
-                    task="Folosește read_ecou_result pentru a citi rezultatul. Apoi folosește done "
-                    "și rezumă în română ce afișează pagina, fără să deduci un verdict absent.",
-                    tools=demo_tools(page, origin, read_only=True), **settings,
-                )
-                report = await reporter.run(max_steps=4)
-                print(f"\nEcou afișează:\n{await page.locator(RESULT_PANEL).inner_text()}")
-                if summary := report.final_result():
-                    print(f"\nRezumat Claude:\n{summary}")
-                if not report.is_successful():
-                    raise RuntimeError("Claude nu a terminat rezumatul. Rezultatul Ecou este afișat mai sus.")
-                await asyncio.to_thread(input, "\nApasă Enter pentru a închide browserul. ")
+                result = page.locator(RESULT_PANEL)
+                retry = page.get_by_role("button", name=RETRY_LABEL, exact=True)
+                for run in range(1, args.runs + 1):
+                    if run > 1:
+                        if not await retry.is_visible():
+                            print("No attempts remaining.", flush=True)
+                            break
+                        await retry.click(timeout=5_000)
+                        await page.locator('.ecou-board').wait_for(state="visible", timeout=10_000)
+                    else:
+                        print(f"\nIn the browser, click ‘{START_LABEL}’.", flush=True)
+
+                    print(f"Run {run}/{args.runs}. Draw each shape twice and click ‘Submit drawings’.", flush=True)
+                    await result.wait_for(state="visible", timeout=300_000)
+                    print(f"Run {run}/{args.runs}: {await result.inner_text()}", flush=True)
+
+                if args.claude:
+                    reporter = Agent(
+                        task="Folosește read_ecou_result pentru a citi rezultatul. Apoi folosește done "
+                        "și rezumă în română ce afișează pagina, fără să deduci un verdict absent.",
+                        tools=demo_tools(page, origin, read_only=True), **settings,
+                    )
+                    report = await reporter.run(max_steps=4)
+                    if summary := report.final_result():
+                        print(f"\nRezumat Claude:\n{summary}")
+                    if not report.is_successful():
+                        raise RuntimeError("Claude nu a terminat rezumatul. Rezultatul Ecou este afișat mai sus.")
+                    await asyncio.to_thread(input, "\nApasă Enter pentru a închide browserul. ")
             finally:
                 await browser.kill()
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Demo local Ecou cu Claude și Chromium.")
+    parser = argparse.ArgumentParser(description="Demo local Ecou cu Chromium.")
     parser.add_argument("--port", type=int, default=3000, help="Portul aplicației locale (implicit 3000).")
     parser.add_argument("--chrome", type=Path, help="Calea către un Chrome deja instalat.")
-    parser.add_argument("--smoke", action="store_true", help="Verifică navigarea fără cheia Claude.")
+    parser.add_argument("--runs", type=int, choices=range(1, 6), default=5,
+                        help="Numărul de runde în aceeași sesiune (implicit 5).")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--smoke", action="store_true", help="Verifică navigarea și se oprește.")
+    mode.add_argument("--claude", action="store_true", help="Folosește Claude pentru navigare și rezumat.")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("--port trebuie să fie între 1 și 65535.")
 
-    config = dotenv_values(ROOT / ".env")
-    api_key = os.getenv("ANTHROPIC_API_KEY") or config.get("ANTHROPIC_API_KEY")
-    model = os.getenv("CLAUDE_MODEL") or config.get("CLAUDE_MODEL") or DEFAULT_MODEL
-    if not args.smoke and (not api_key or not api_key.strip()):
-        parser.exit(2, "Adaugă ANTHROPIC_API_KEY în .env sau în mediul terminalului.\n")
+    api_key = None
+    model = DEFAULT_MODEL
+    if args.claude:
+        config = dotenv_values(ROOT / ".env")
+        api_key = os.getenv("ANTHROPIC_API_KEY") or config.get("ANTHROPIC_API_KEY")
+        model = os.getenv("CLAUDE_MODEL") or config.get("CLAUDE_MODEL") or DEFAULT_MODEL
+        if not api_key or not api_key.strip():
+            parser.exit(2, "Adaugă ANTHROPIC_API_KEY în .env sau în mediul terminalului.\n")
 
     try:
         asyncio.run(run_demo(args, api_key, model))

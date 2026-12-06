@@ -713,6 +713,9 @@ async def test_ecou_interfata_publica(boot):
     assert 'replaceChildren(drawings, submitButton)' in script
     assert re.search(r'async function submit\(payload\)\s*\{\s*probe\.stage\.replaceChildren\(\);', script)
     assert "verdictBadge(result.verdict, 'large', result.message)" in script
+    assert "result.verdict === 'bot' && retry" in script
+    assert 'Draw each shape yourself and follow the on-screen instructions.' in script
+    assert re.search(r'await probe\.start\(\);\s*showChallenge\(challenge\);\s*outcome\.replaceChildren\(\);', script)
     for private in ('radiografie', 'result.js', 'preview', 'analysisResult', 'drawingResult', 'ecou-overlay', 'ecou-checks', 'ecou-marks'):
         assert not any(private.lower() in asset.lower() for asset in assets)
     for output in ('localStorage', 'sessionStorage', 'console.'):
