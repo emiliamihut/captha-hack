@@ -1,5 +1,5 @@
 import { issueToken, loadSession, newSession, onSessionChange } from './api.js';
-import { deviceAddress, devicePanel, watchPairLink } from './device-panel.js';
+import { watchPairLink } from './device-panel.js';
 import { attemptsText, el, probePresentation, showError, verdictBadge } from './ui.js';
 
 // Pagina principală: probele, dispozitivul legat și verdictul sesiunii.
@@ -21,8 +21,6 @@ document.querySelectorAll('[data-start]').forEach((button) => button.addEventLis
 const nodes = {
   origin: document.querySelector('#origin'),
   probes: document.querySelector('#probes'),
-  device: document.querySelector('#device'),
-  deviceBody: document.querySelector('#device-body'),
   verdict: document.querySelector('#verdict'),
 };
 
@@ -32,8 +30,6 @@ const VERDICT_TEXT = {
   unclear: 'The result was inconclusive. You can try another challenge.',
   bot: 'A challenge detected automated behavior.',
 };
-
-let renderDevice = () => {}; // panoul "Dispozitiv", gata dupa ce stim adresa din retea
 
 /** Adresa la care se întoarce omul după verificare, dacă l-a trimis un site. */
 const returnUrl = () => sessionStorage.getItem(RETURN_KEY);
@@ -89,8 +85,6 @@ function render(session) {
     nodes.origin.textContent = `Verification requested by ${site}.`;
   }
   nodes.probes.replaceChildren(...session.probes.map(probeCard));
-  nodes.device.hidden = !session.probes.some((probe) => probe.needsDevice);
-  renderDevice(session);
   renderVerdict(session);
 }
 
@@ -125,10 +119,8 @@ async function main() {
     history.replaceState(null, '', '/');
   }
 
-  const [session, address] = await Promise.all([loadSession(), deviceAddress()]);
-  renderDevice = devicePanel(nodes.deviceBody, { address, onSession: render });
-  render(session);
-  await watchPairLink(render); // linkul helperului de trackpad: /#code=…
+  render(await loadSession());
+  await watchPairLink(render); // linkul helperului de luminozitate pornit separat
 
   onSessionChange(async () => {
     try {

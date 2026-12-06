@@ -3,7 +3,7 @@ import { createPairLink, getInfo, loadSession, pairDevice, releaseDevice } from 
 import { OWN_DEVICE, linkOwnDevice, ownDeviceLinked } from './own-device.js';
 import { el, showError } from './ui.js';
 
-// Panoul "Dispozitiv", comun pentru pagina principala si pagina probei haptice.
+// Panoul "Dispozitiv" din pagina probei Haptics.
 //   pe un Mac               "Pe acest laptop": trackpadul, prin helperul pornit pe acest Mac,
 //                           legat singur de pagina deschisa pe localhost
 //   pe un telefon Android   "Pe acest telefon": telefonul isi e singur dispozitiv (own-device.js)

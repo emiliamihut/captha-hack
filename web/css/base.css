@@ -211,7 +211,6 @@ body:has(.verification[open]) { overflow: hidden; }
 .badge[data-verdict="human"] { color: var(--ink-green); background: #e9f4ed; }
 .badge[data-verdict="bot"] { color: #812c29; background: #fdf2f0; }
 .verification-status { display: grid; gap: 10px; margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--line); }
-#device-body { display: grid; gap: 12px; padding-block: 9px; }
 
 .exercise-nav { display: flex; justify-content: space-between; }
 .exercise-content { width: min(calc(100% - 40px), 790px); margin-inline: auto; padding-block: clamp(20px, 4dvh, 42px); display: grid; gap: 14px; }
@@ -271,11 +270,7 @@ html:has(.ecou-page) { overscroll-behavior: none; }
 #device-panel, .device-choice, .qr-content, .stack { display: grid; gap: 8px; justify-items: start; min-width: 0; }
 #device-panel { padding: 13px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; }
 #device-panel:empty { display: none; }
-.setup-details { width: 100%; padding: 5px 0; }
-.setup-details summary { font-weight: 620; cursor: pointer; color: var(--secondary); }
-.setup-details > :not(summary) { margin-top: 7px; }
-.setup-details p, .qr-content p { color: var(--muted); font-size: .86rem; }
-.setup-details code { overflow-wrap: anywhere; }
+.qr-content p { color: var(--muted); font-size: .86rem; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .row.spread { justify-content: space-between; }
 .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; width: 100%; }

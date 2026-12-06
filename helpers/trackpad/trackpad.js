@@ -156,9 +156,9 @@ function showState(update) {
   const { code } = update;
   if (!code) return;
   const link = pageLink(code);
-  if (local) console.log(`Deschide pagina de verificare și alege „Pe acest laptop”:\n  ${pageUrl('/').href}`);
+  if (local) console.log(`Deschide Haptics și alege „Pe acest laptop”:\n  ${pageUrl('/haptic/').href}`);
   console.log(`${local ? 'Sau direct' : 'Deschide'} pagina probei (trackpadul se leagă singur):\n  ${link}`);
-  console.log(`Sau tastează codul ${code} în pagina de verificare, la „Dispozitiv”.`);
+  console.log(`Sau tastează codul ${code} în pagina Haptics, dacă apare câmpul de cod.`);
   if (openPage && !opened) {
     opened = true;
     spawn('open', [link], { stdio: 'ignore' }).on('error', () => {});
