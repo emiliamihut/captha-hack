@@ -1,7 +1,7 @@
 const labels = { human: 'Verified', unclear: 'Unclear', bot: 'Automation detected', pending: 'Awaiting verification' };
 
 const probeCopy = {
-  ecou: ['Echo', 'Draw a shape, then try to recreate it from memory.'],
+  ecou: ['Echo', 'Draw two shapes, each twice. Try to repeat each shape from memory.'],
   brightness: ['Light', 'Count how many times your screen dims and returns to its original brightness.'],
   haptic: ['Haptics', 'Feel the vibrations and enter the code.'],
 };
@@ -27,11 +27,11 @@ export function el(tag, attributes = {}, ...children) {
   return node;
 }
 
-export function verdictBadge(verdict, extraClass = '') {
+export function verdictBadge(verdict, extraClass = '', message) {
   return el('span', {
     class: `badge ${extraClass}`.trim(),
     'data-verdict': verdict,
-    text: labels[verdict] ?? verdict,
+    text: message ?? labels[verdict] ?? verdict,
   });
 }
 

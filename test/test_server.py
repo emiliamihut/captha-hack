@@ -10,6 +10,7 @@ import pytest
 from device_channel import generate_device_key, public_key_of
 from harness import Clock, Refused, circle, computed, human_session, wait
 from server.channel import to_base64url
+from server.ecou_verdict import judge
 from server.errors import HttpError
 from server.shared import VERSION, combine_verdicts, to_json
 
@@ -78,6 +79,9 @@ async def test_ecou_pornire_trimitere_salvare(boot):
     for asked in rounds:
         assert sorted(asked) == ['prompt', 'shape', 'start']
     assert started.body['attemptsLeft'] == 4
+    active = (await app.api('GET', f'/sessions/{sid}')).body
+    ecou = next(probe for probe in active['probes'] if probe['id'] == 'ecou')
+    assert ecou['status'] == 'active' and ecou['result'] is None
 
     clock.time += 5000  # cat i-a luat omului sa deseneze
     sent = await app.api('POST', f'/sessions/{sid}/probes/ecou/submit', {
@@ -86,11 +90,12 @@ async def test_ecou_pornire_trimitere_salvare(boot):
         'attempts': [{'points': circle(), 'pointerType': 'mouse', 'trusted': True}, {'points': circle(40, 104)}, {'points': circle()}, {'points': circle()}],
     })
     assert sent.status == 200
-    assert sent.body['done'] is True
     # cercuri calculate, parcurse cu viteza egala: nu le-a desenat o mana
-    assert sent.body['result']['verdict'] == 'bot'
-    assert sent.body['result']['score'] is None
-    assert 'metrics' not in sent.body['result']['details']
+    assert sent.body == {
+        'done': True,
+        'result': {'verdict': 'bot', 'message': 'Likely automated'},
+        'attemptsLeft': 4,
+    }
 
     saved = saved_records(app)
     assert len(saved) == 1
@@ -101,12 +106,17 @@ async def test_ecou_pornire_trimitere_salvare(boot):
 
     view = (await app.api('GET', f'/sessions/{sid}')).body
     assert view['verdict'] == 'bot'
-    assert next(probe for probe in view['probes'] if probe['id'] == 'ecou')['status'] == 'done'
+    ecou = next(probe for probe in view['probes'] if probe['id'] == 'ecou')
+    assert ecou['status'] == 'done'
+    assert ecou['result'] == sent.body['result']
 
     # Proba s-a inchis: al doilea raspuns nu mai e primit.
     again = await app.api('POST', f'/sessions/{sid}/probes/ecou/submit', {'attempts': []})
     assert again.status == 409
     assert again.body['error'] == 'no_active_run'
+
+    retry = await app.api('POST', f'/sessions/{sid}/probes/ecou/start')
+    assert retry.status == 200 and retry.body['attemptsLeft'] == 3
 
 
 async def test_ecou_date_gresite_ca_forma(boot):
@@ -196,40 +206,57 @@ async def draw_as_human(app, clock, change=lambda payload: payload):
     return sid, sent.body
 
 
-async def test_ecou_un_om_adevarat(boot):
-    """ecou: un om adevărat e „human”; radiografia ajunge doar în demo-ul local"""
+@pytest.mark.parametrize('production', [False, True])
+async def test_ecou_un_om_adevarat(boot, monkeypatch, production):
+    """ecou: ambele analize și verdictul complet se salvează local"""
+    monkeypatch.delenv('ECOU_REFERENCE', raising=False)
     clock = Clock(int(time.time() * 1000))
-    app = await boot(now=clock)
+    app = await boot(now=clock, production=production)
 
     sid, sent = await draw_as_human(app, clock)
-    assert sent['result']['verdict'] == 'human'
-    assert (await app.api('GET', f'/sessions/{sid}')).body['verdict'] == 'human'
-    # raspunsul public nu spune nici scorul, nici ce s-a verificat
-    result = {key: value for key, value in sent['result'].items() if key != 'at'}
-    assert result == {'verdict': 'human', 'score': None, 'details': {'note': 'Desenele au fost analizate.'}}
-    # demo-ul local vede verificarile, dar fara valorile masurate
-    checks = sent['preview']['checks']
-    assert len(checks) > 40
-    for check in checks:
-        assert sorted(key for key in check if key not in ('attempt', 'round')) == ['id', 'label', 'state']
-    # fiecare desen e verificat, nu doar primele doua
-    assert {check.get('attempt') for check in checks} == {0, 1, 2, 3, None}
-    # cate o intrare pentru fiecare runda, cu ce a masurat motorul de analiza
-    rounds = sent['preview']['rounds']
-    assert len(rounds) == 2
-    assert all(entry is not None and entry['ideals'] for entry in rounds), 'motorul de analiză Ecou nu a rulat'
+    assert sent == {
+        'done': True,
+        'result': {'verdict': 'human', 'message': 'Likely human'},
+        'attemptsLeft': 4,
+    }
+    view = (await app.api('GET', f'/sessions/{sid}')).body
+    assert view['verdict'] == 'human'
+    ecou = next(probe for probe in view['probes'] if probe['id'] == 'ecou')
+    assert set(ecou) == {'id', 'title', 'description', 'needsDevice', 'status', 'attemptsLeft', 'result'}
+    assert ecou['status'] == 'done'
+    assert ecou['result'] == sent['result']
+
+    refreshed = (await app.api('POST', f'/sessions/{sid}/probes/ecou/refresh')).body
+    refreshed_ecou = next(probe for probe in refreshed['probes'] if probe['id'] == 'ecou')
+    assert refreshed_ecou == (ecou if production else {**ecou, 'status': 'idle', 'attemptsLeft': 5, 'result': None})
 
     saved = saved_records(app)[0]
-    assert saved['verdict'] == 'human'
-    assert len(saved['checks']) == len(checks)
-    assert any(isinstance(check['value'], (int, float)) and not isinstance(check['value'], bool) for check in saved['checks'])
-    # desenele pornesc din punctele alese de server
-    assert all(check['state'] == 'human' for check in saved['checks'] if check['id'] == 'start')
-    assert len(saved['analyses']) == 2
+    judged = judge(saved)
+    assert saved['verdict'] == saved['rulesVerdict'] == judged['verdict'] == sent['result']['verdict']
+    assert saved['score'] == judged['score']
+    assert saved['complete'] is judged['complete'] is True
+    assert saved['respected'] is judged['respected'] is True
+    checks = saved['checks']
+    assert len(checks) == 69
+    assert checks == json.loads(to_json(judged['checks']))
+    assert {check.get('attempt') for check in checks} == {0, 1, 2, 3, None}
+    assert {check.get('round') for check in checks} == {0, 1, None}
+    assert any(isinstance(check['value'], (int, float)) and not isinstance(check['value'], bool) for check in checks)
+    assert all(check['state'] == 'human' for check in checks if check['id'] == 'start')
 
-    # pentru un vizitator de pe alt calculator nu exista radiografie
-    app.config.production = True
-    assert 'preview' not in (await draw_as_human(app, clock))[1]
+    analyses = saved['analyses']
+    assert len(analyses) == 2
+    for analysis, asked in zip(analyses, saved['challenge']['rounds']):
+        assert analysis['shape'] == asked['shape']
+        assert 'score' in analysis
+        assert len(analysis['metrics']['spatial']['ideals']) == 2
+        assert len(analysis['metrics']['timed_model']) == 2
+    assert all(attempt['points'] and attempt['times'] for attempt in saved['attempts'])
+    assert saved['elapsedMs'] >= saved['claimedMs'] > 0
+
+    record_name = next((app.data_dir / 'ecou').iterdir()).name
+    for path in (f'/data/ecou/{record_name}', '/data/results.jsonl', '/server/ecou_verdict.py'):
+        assert (await app.get(path)).status == 404
 
 
 def fake_engine(folder, answer: dict, code: int = 0) -> str:
@@ -241,32 +268,34 @@ def fake_engine(folder, answer: dict, code: int = 0) -> str:
 
 
 async def test_ecou_motorul_de_analiza(boot, monkeypatch, tmp_path):
-    """ecou: motorul de analiză poate doar să retragă un „human”; măsurătorile lui ajung în radiografie"""
+    """ecou: motorul de analiză poate doar să retragă un „human”; măsurătorile rămân pe disc"""
     clock = Clock(int(time.time() * 1000))
     logged = []
     app = await boot(now=clock, log=logged.append)
     metrics = {'spatial': {'memory': {'distance': 0.2}, 'ideals': [0.1, 0.3], 'speed_variability': 0.4}, 'pair': {'aligned_rmse': 0.05}}
 
     # motorul e de acord: ramane "human"
-    monkeypatch.setenv('ECOU_PYTHON', fake_engine(tmp_path, {'verdict': 'human', 'score': 0.9, 'calibrated': True, 'metrics': metrics}))
+    answer = {'verdict': 'human', 'score': 0.9, 'calibrated': True, 'metrics': metrics}
+    monkeypatch.setenv('ECOU_PYTHON', fake_engine(tmp_path, answer))
     sent = (await draw_as_human(app, clock))[1]
-    assert sent['result']['verdict'] == 'human'
-    assert sent['preview']['rounds'] == [
-        {'comparison': {'distance': 0.2}, 'ideals': [0.1, 0.3], 'speedVariability': 0.4, 'compatibility': 0.9, 'alignedRmse': 0.05},
-    ] * 2
-    assert saved_records(app)[-1]['analyses'][0]['metrics'] == metrics
+    assert sent['result'] == {'verdict': 'human', 'message': 'Likely human'}
+    assert saved_records(app)[-1]['analyses'] == [answer, answer]
 
     # motorul, cu o referinta validata, nu e de acord: "human" e retras, dar nu devine "bot"
     monkeypatch.setenv('ECOU_PYTHON', fake_engine(tmp_path, {'verdict': 'unclear', 'score': 0.2, 'calibrated': True, 'metrics': metrics}))
     app.app.runner._memories.clear()  # altfel aceleasi desene ar fi luate drept redare
-    assert (await draw_as_human(app, clock))[1]['result']['verdict'] == 'unclear'
+    assert (await draw_as_human(app, clock))[1]['result'] == {'verdict': 'unclear', 'message': 'Inconclusive'}
+    saved = saved_records(app)[-1]
+    assert saved['rulesVerdict'] == judge(saved)['verdict'] == 'human'
+    assert saved['verdict'] == 'unclear'
 
     # fara referinta validata, parerea motorului nu schimba verdictul
-    monkeypatch.setenv('ECOU_PYTHON', fake_engine(tmp_path, {'verdict': 'unclear', 'score': None, 'calibrated': False, 'metrics': {'sampling_gap': True}}))
+    answer = {'verdict': 'unclear', 'score': None, 'calibrated': False, 'metrics': {'sampling_gap': True}}
+    monkeypatch.setenv('ECOU_PYTHON', fake_engine(tmp_path, answer))
     app.app.runner._memories.clear()
     sent = (await draw_as_human(app, clock))[1]
     assert sent['result']['verdict'] == 'human'
-    assert sent['preview']['rounds'] == [{'comparison': None, 'samplingGap': True, 'compatibility': None}] * 2
+    assert saved_records(app)[-1]['analyses'] == [answer, answer]
     assert logged == []
 
     # un motor care pica sau raspunde altceva e trecut in jurnal, iar regulile serverului decid singure
@@ -276,7 +305,7 @@ async def test_ecou_motorul_de_analiza(boot, monkeypatch, tmp_path):
         app.app.runner._memories.clear()
         sent = (await draw_as_human(app, clock))[1]
         assert sent['result']['verdict'] == 'human'
-        assert sent['preview']['rounds'] == [None, None]
+        assert saved_records(app)[-1]['analyses'] == [None, None]
         assert len(logged) == 2 and all('Motorul Ecou' in str(error) for error in logged)
 
 
@@ -318,9 +347,7 @@ async def test_ecou_desen_redat(boot):
         ]}
 
     replayed = (await draw_as_human(app, clock, change))[1]['result']
-    assert replayed['verdict'] == 'bot'
-    # nota ajunge la oricine: fara cifre din analiza
-    assert not re.search(r'\d', replayed['details']['note'])
+    assert replayed == {'verdict': 'bot', 'message': 'Likely automated'}
 
     assert sorted((record['replay'] for record in saved_records(app)), key=str) == sorted(['same', None], key=str)
 
@@ -666,6 +693,30 @@ async def test_limita_de_sesiuni_si_cereri_stricate(boot):
     wrong_method = await app.api('GET', '/sessions')
     assert wrong_method.status == 404
     assert wrong_method.body['error'] == 'not_found'
+
+
+async def test_ecou_interfata_publica(boot):
+    """ecou: desenele apar înainte de trimitere, iar pagina afișează verdictul public"""
+    app = await boot()
+    assert (await app.get('/ecou/result.js')).status == 404
+    assets = []
+    for path in ('/ecou/', '/ecou/ecou.js', '/ecou/capture.js', '/css/base.css', '/js/probe.js'):
+        response = await app.get(path)
+        assert response.status == 200
+        assets.append(response.body.decode('utf-8'))
+    page, script, capture, css, shared_probe = assets
+    assert '<section id="outcome"' in page and 'aria-live="polite"' in page
+    for label in ('Submit drawings', 'Verifying…', 'Try again'):
+        assert label in script
+    assert 'renderDrawing(item, rounds[Math.floor(index / perRound)].shape, index)' in script
+    assert 'stroke(new Path2D(outline))' in script
+    assert 'replaceChildren(drawings, submitButton)' in script
+    assert re.search(r'async function submit\(payload\)\s*\{\s*probe\.stage\.replaceChildren\(\);', script)
+    assert "verdictBadge(result.verdict, 'large', result.message)" in script
+    for private in ('radiografie', 'result.js', 'preview', 'analysisResult', 'drawingResult', 'ecou-overlay', 'ecou-checks', 'ecou-marks'):
+        assert not any(private.lower() in asset.lower() for asset in assets)
+    for output in ('localStorage', 'sessionStorage', 'console.'):
+        assert not any(output in asset for asset in (script, capture, shared_probe))
 
 
 async def test_paginile_si_fisierele_comune(boot):

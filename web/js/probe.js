@@ -45,7 +45,7 @@ export async function openProbe(id) {
     /** Mesajele trimise de probă din server cu ctx.sendToPage(type, payload). */
     onMessage: (handler) => onProbeMessage(id, handler),
 
-    /** Afișează verdictul probei. Radiografia proprie a probei se poate adăuga în #outcome. */
+    /** Afișează verdictul în interfața comună a probelor. */
     showResult(result, attemptsLeft) {
       outcome.hidden = false;
       outcome.replaceChildren(
