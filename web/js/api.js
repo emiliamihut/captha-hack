@@ -77,6 +77,11 @@ function live() {
   return socket;
 }
 
+// dupa o sesiune noua: legatura trece pe ea, fara reincarcare
+export function followSession() {
+  if (socket) socket.disconnect().connect();
+}
+
 export function onSessionChange(handler) {
   live().on('session:update', handler);
 }
