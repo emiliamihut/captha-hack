@@ -1,4 +1,15 @@
-import { LABELS } from '/shared/verdict.js';
+const labels = { human: 'Verified', unclear: 'Unclear', bot: 'Automation detected', pending: 'Awaiting verification' };
+
+const probeCopy = {
+  ecou: ['Echo', 'Draw a shape, then try to recreate it from memory.'],
+  brightness: ['Light', 'Count how many times your screen dims and returns to its original brightness.'],
+  haptic: ['Haptics', 'Feel the vibrations and enter the code.'],
+};
+
+export function probePresentation(probe) {
+  const [title, description] = probeCopy[probe.id] ?? [probe.title, probe.description];
+  return { title, description };
+}
 
 /**
  * Creează un element. Textul intră doar prin `text` sau ca nod copil, niciodată ca HTML.
@@ -20,7 +31,7 @@ export function verdictBadge(verdict, extraClass = '') {
   return el('span', {
     class: `badge ${extraClass}`.trim(),
     'data-verdict': verdict,
-    text: LABELS[verdict] ?? verdict,
+    text: labels[verdict] ?? verdict,
   });
 }
 
@@ -34,6 +45,6 @@ export function showError(error) {
 
 /** „o încercare rămasă”, „2 încercări rămase”. */
 export function attemptsText(count) {
-  if (count <= 0) return 'nicio încercare rămasă';
-  return count === 1 ? 'o încercare rămasă' : `${count} încercări rămase`;
+  if (count <= 0) return 'No attempts remaining';
+  return count === 1 ? '1 attempt remaining' : `${count} attempts remaining`;
 }

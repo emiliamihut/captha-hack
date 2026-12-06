@@ -1,5 +1,5 @@
 import { loadSession, onProbeMessage, startProbe, submitProbe } from './api.js';
-import { attemptsText, el, showError, verdictBadge } from './ui.js';
+import { attemptsText, el, probePresentation, showError, verdictBadge } from './ui.js';
 
 // Partea comună a paginilor de probă. O pagină de probă are în HTML:
 //   #probe-title, #probe-description, #stage (locul probei), #outcome, #error
@@ -20,9 +20,10 @@ export async function openProbe(id) {
   const probe = session.probes.find((item) => item.id === id);
   if (!probe) throw new Error(`Proba „${id}” nu există pe server.`);
 
-  document.title = `${probe.title} · Ești uman?`;
-  document.querySelector('#probe-title').textContent = probe.title;
-  document.querySelector('#probe-description').textContent = probe.description;
+  const { title, description } = probePresentation(probe);
+  document.title = `${title} · imperfect.`;
+  document.querySelector('#probe-title').textContent = title;
+  document.querySelector('#probe-description').textContent = description;
   const outcome = document.querySelector('#outcome');
 
   return {
@@ -50,7 +51,7 @@ export async function openProbe(id) {
       outcome.replaceChildren(
         el('div', { class: 'row spread' }, verdictBadge(result.verdict, 'large'), el('span', { class: 'muted small', text: attemptsText(attemptsLeft) })),
         typeof result.details?.note === 'string' ? el('p', { class: 'muted', text: result.details.note }) : null,
-        el('a', { class: 'btn', href: '/', text: 'Înapoi la probe' }),
+        el('a', { class: 'btn', href: '/?verification=1', text: 'Back to challenges' }),
       );
     },
 

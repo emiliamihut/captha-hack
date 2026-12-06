@@ -1,29 +1,30 @@
 <!doctype html>
-<html lang="ro">
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ecou · Ești uman?</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Echo · imperfect.</title>
   <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/css/base.css">
 </head>
-<body class="ecou-page">
-  <main class="ecou-widget">
-  <header class="topbar">
-    <a class="brand" href="/"><span class="dot" aria-hidden="true"></span>Verificare umană</a>
-    <a class="back" href="/">← Toate probele</a>
+<body class="exercise ecou-page">
+  <header class="site-header">
+    <nav class="site-nav exercise-nav shell" aria-label="Challenge navigation">
+      <a class="wordmark" href="/">imperfect<span>.</span></a>
+      <a class="btn" href="/?verification=1">← Challenges</a>
+    </nav>
   </header>
-
-    <section class="hero">
-      <h1 id="probe-title">Ecou</h1>
-      <p id="probe-description" class="lead"></p>
+  <main class="exercise-content">
+    <section class="exercise-heading">
+      <h1 id="probe-title">Echo</h1>
+      <p class="step-subtitle">Trust your memory.</p>
+      <p id="probe-description" class="flow-intro"></p>
     </section>
-
     <p id="error" class="notice error" role="alert" hidden></p>
-    <section id="stage" class="card stage"></section>
-    <section id="outcome" class="card" aria-live="polite" hidden></section>
-  </main>
 
+    <section id="stage" class="card stage"></section>
+    <section id="outcome" class="card challenge-result" aria-live="polite" hidden></section>
+  </main>
   <script type="module" src="./ecou.js"></script>
 </body>
 </html>

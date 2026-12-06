@@ -1,42 +1,116 @@
 <!doctype html>
-<html lang="ro">
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ești uman?</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Human verification built around how we feel, remember and perceive.">
+  <title>imperfect. — Human verification</title>
   <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/css/base.css">
 </head>
-<body>
-  <header class="topbar">
-    <a class="brand" href="/"><span class="dot" aria-hidden="true"></span>Ești uman?</a>
+<body class="landing">
+  <header class="site-header">
+    <nav class="site-nav shell" aria-label="Main navigation">
+      <a class="wordmark" href="/" aria-label="imperfect. Home">imperfect<span>.</span></a>
+      <div class="nav-links">
+        <a href="#how">How it works</a>
+        <a href="#about">About</a>
+      </div>
+      <button class="btn nav-action" type="button" data-start>Start verification</button>
+    </nav>
   </header>
 
-  <main class="page">
-    <section class="hero">
-      <h1>Dovedește că ești om.</h1>
-      <p class="lead">Probe scurte. Fără litere strâmbe și fără poze cu semafoare.</p>
+  <main>
+    <section class="product-hero shell" aria-labelledby="headline">
+      <div class="hero-copy">
+        <p class="hero-kicker">A different CAPTCHA for a changing world.</p>
+        <h1 id="headline">Perfection is predictable.<br><span>Humans aren't.</span></h1>
+        <p class="hero-summary">In a world of calculated moves, mistakes keep us human.</p>
+
+        <label class="verification-trigger">
+          <input id="verify" type="checkbox" aria-controls="verification">
+          <span class="trigger-label">Verify that you're human</span>
+          <span class="trigger-arrow" aria-hidden="true">→</span>
+        </label>
+      </div>
+
+      <figure class="signals" aria-label="Illustration comparing regular machine signals with varied human signals">
+        <div class="signal-header">
+          <span>Behavioral signals</span>
+          <span class="signal-live" aria-hidden="true"><i></i><i></i><i></i></span>
+        </div>
+        <div class="signal-label"><span class="signal-key machine"></span> Machine precision</div>
+        <svg class="signal-plot" viewBox="0 0 480 96" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <pattern id="grid-machine" width="24" height="24" patternUnits="userSpaceOnUse">
+              <path d="M24 0H0V24" fill="none" stroke="#7192c0" stroke-opacity=".24"/>
+            </pattern>
+          </defs>
+          <rect width="480" height="96" fill="url(#grid-machine)"/>
+          <path class="signal-machine" d="M0 68H26V28H54V68H80V28H108V68H134V28H162V68H188V28H216V68H242V28H270V68H296V28H324V68H350V28H378V68H404V28H432V68H458V28H480"/>
+          <path class="signal-machine tracer" d="M0 68H26V28H54V68H80V28H108V68H134V28H162V68H188V28H216V68H242V28H270V68H296V28H324V68H350V28H378V68H404V28H432V68H458V28H480"/>
+        </svg>
+        <div class="signal-label"><span class="signal-key human"></span> Human variation</div>
+        <svg class="signal-plot" viewBox="0 0 480 96" preserveAspectRatio="none" aria-hidden="true">
+          <rect width="480" height="96" fill="url(#grid-machine)"/>
+          <path class="signal-human echo-line" d="M0 63 C14 64 24 77 37 72 C53 67 54 27 66 19
+            C81 9 86 41 96 53 C103 63 111 73 128 70 C144 67 151 61 162 65
+            C179 71 187 86 204 86 C222 86 229 49 237 45 C248 39 250 65 261 65
+            C269 65 272 52 282 51 C294 50 298 60 312 58 C329 55 341 31 357 29
+            C380 26 391 79 412 82 C426 84 429 70 433 66 C441 59 444 41 453 39
+            C465 38 465 73 474 70 C477 69 479 63 480 61"/>
+          <path class="signal-human" d="M0 58 C10 61 19 73 32 68 C47 61 49 18 61 13
+            C71 8 77 19 82 32 C89 51 98 67 114 66 C130 65 139 56 152 58
+            C168 61 180 83 200 82 C217 81 222 38 231 36 C241 34 245 62 255 60
+            C263 58 266 46 275 45 C284 44 292 57 306 53 C324 47 332 23 350 22
+            C375 20 384 75 406 78 C416 79 422 73 428 65 C434 57 438 29 448 32
+            C458 35 460 69 469 66 C474 64 476 54 480 50"/>
+          <path class="signal-human tracer" pathLength="540" d="M0 58 C10 61 19 73 32 68 C47 61 49 18 61 13
+            C71 8 77 19 82 32 C89 51 98 67 114 66 C130 65 139 56 152 58
+            C168 61 180 83 200 82 C217 81 222 38 231 36 C241 34 245 62 255 60
+            C263 58 266 46 275 45 C284 44 292 57 306 53 C324 47 332 23 350 22
+            C375 20 384 75 406 78 C416 79 422 73 428 65 C434 57 438 29 448 32
+            C458 35 460 69 469 66 C474 64 476 54 480 50"/>
+        </svg>
+        <figcaption class="signal-caption">Illustrative signals</figcaption>
+      </figure>
     </section>
 
-    <p id="origin" class="notice" hidden></p>
-    <p id="error" class="notice error" role="alert" hidden></p>
-
-    <section class="section" aria-labelledby="probes-title">
-      <h2 id="probes-title">Probe</h2>
-      <div id="probes" class="grid"></div>
-    </section>
-
-    <section id="device" class="section" aria-labelledby="device-title" hidden>
-      <h2 id="device-title">Dispozitiv</h2>
-      <div id="device-body" class="card"></div>
-    </section>
-
-    <section class="section" aria-labelledby="verdict-title">
-      <h2 id="verdict-title">Verdict</h2>
-      <div id="verdict" class="card" aria-live="polite"></div>
-    </section>
+    <div class="product-details shell">
+      <section id="how">
+        <h2>How it works</h2>
+        <p>Open verification, choose a challenge, and follow its instructions.</p>
+      </section>
+      <section id="about">
+        <h2>About imperfect.</h2>
+        <p>imperfect. uses memory, light, and touch to verify the person behind the screen.</p>
+      </section>
+    </div>
   </main>
 
+  <footer class="site-footer shell">
+    <a class="wordmark" href="/">imperfect<span>.</span></a>
+    <a href="/privacy.html">Privacy Policy</a>
+  </footer>
+
+  <dialog id="verification" class="verification" aria-labelledby="flow-title">
+    <div class="dialog-top">
+      <a class="wordmark" href="/" tabindex="-1">imperfect<span>.</span></a>
+      <form method="dialog"><button class="close-dialog" aria-label="Close verification">×</button></form>
+    </div>
+    <div class="dialog-main">
+      <h2 id="flow-title" tabindex="-1">Choose a challenge.</h2>
+      <p id="origin" class="flow-intro" hidden></p>
+      <p id="error" class="notice error" role="alert" hidden></p>
+      <div id="probes" class="challenge-options"></div>
+      <details id="device" class="setup-details">
+        <summary>Device setup</summary>
+        <div id="device-body"></div>
+      </details>
+      <section id="verdict" class="verification-status" aria-label="Verification status" aria-live="polite"></section>
+      <a class="dialog-privacy" href="/privacy.html">Privacy Policy</a>
+    </div>
+  </dialog>
   <script type="module" src="/js/hub.js"></script>
 </body>
 </html>
