@@ -19,6 +19,9 @@ DEV_SITE_SECRET = 'secret-doar-pentru-local'
 # Portul site-ului de test (demo-site).
 DEMO_SITE_PORT = 4000
 
+# Adresele de la care vine o cerere facuta chiar de pe acest calculator.
+LOCAL_ADDRESSES = ('127.0.0.1', '::1', '::ffff:127.0.0.1')
+
 
 def _positive(name: str, fallback):
     try:
@@ -98,6 +101,10 @@ def load_config(**overrides) -> SimpleNamespace:
         device_free_runs=_positive('DEVICE_FREE_RUNS', 5),
         device_cooldown_ms=30_000,
         device_cooldown_max_ms=60 * 60_000,
+
+        # Proba de luminozitate pe calculatorul local: tokenul il stie doar helperul pornit de
+        # lansator (npm run dev). Gol: helperul se leaga prin cod, ca orice alt dispozitiv.
+        brightness_local_token=os.environ.get('BRIGHTNESS_LOCAL_TOKEN', ''),
 
         probes=None,  # None = probele din server/probes
         now=lambda: int(time.time() * 1000),

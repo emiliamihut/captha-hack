@@ -148,10 +148,15 @@ class Service:
         self._clients = []
         self._http = aiohttp.ClientSession()
 
-    async def api(self, method: str, route: str, body=_DEFAULT) -> SimpleNamespace:
+    async def api(self, method: str, route: str, body=_DEFAULT, headers=None) -> SimpleNamespace:
+        """O cerere catre /api. `headers` adauga antete, ca un browser de pe alt site."""
         options = {} if body is _DEFAULT else {'data': json.dumps(body), 'headers': {'Content-Type': 'application/json'}}
+        if headers:
+            options['headers'] = {**options.get('headers', {}), **headers}
         async with self._http.request(method, f'{self.url}/api{route}', **options) as response:
-            return SimpleNamespace(status=response.status, body=await response.json(), headers=response.headers)
+            # un raspuns 204 nu are corp
+            body = await response.json() if response.status != 204 else None
+            return SimpleNamespace(status=response.status, body=body, headers=response.headers)
 
     async def post_raw(self, path: str, text: str) -> SimpleNamespace:
         """O cerere cu corpul dat ca text, cum ar trimite-o un client stricat."""

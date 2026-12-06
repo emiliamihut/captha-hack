@@ -31,6 +31,7 @@ export function createRunner({ probes, devices, store, config }) {
       attempt: state.attempts,
       secret: run.secret,
       now,
+      brightnessPlayback: (id, completedBy) => devices.brightnessPlayback(session, id, completedBy),
       sendToDevice: (type, payload) => devices.sendToDevice(session, message(type, payload)),
       sendToPage: (type, payload) => devices.sendToPage(session, message(type, payload)),
       save: (record) => store.save(probe.id, record),
@@ -62,7 +63,10 @@ export function createRunner({ probes, devices, store, config }) {
       }
       // conectat, dar inca nu poate reda proba: browserul nu vibreaza deloc (iPhone)
       // sau omul nu a atins inca ecranul
-      if (!device.haptics) {
+      if (probe.id === 'brightness' && !device.brightness) {
+        throw new HttpError(409, 'device_cannot_brightness', 'Leagă helperul pornit cu npm run brightness, nu telefonul sau trackpadul.');
+      }
+      if (probe.id !== 'brightness' && !device.haptics) {
         throw new HttpError(
           409,
           'device_cannot_vibrate',

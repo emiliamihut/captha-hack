@@ -1,6 +1,6 @@
 // Canalul catre dispozitiv, v2. Dispozitivul are o cheie P-256, iar tot ce ii trimit probele
 // ajunge criptat pentru ea. Aici e partea de dispozitiv (WebCrypto): pagina de telefon si testele.
-// Serverul (server/channel.js) si playerul de trackpad (player.swift) fac aceiasi pasi.
+// Serverul (server/channel.py) si playerul de trackpad (player.swift) fac aceiasi pasi.
 //
 //   salut       serverul trimite { v, nonce, key, enrolled }; key e cheia lui efemera
 //   chei        HKDF-SHA256(ECDH(dispozitiv, key), salt = nonce, info = LABEL | key | cheia dispozitivului)

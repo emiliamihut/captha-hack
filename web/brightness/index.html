@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Light · act.</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/css/base.css">
+</head>
+<body class="exercise brightness-page">
+  <header class="site-header">
+    <nav class="site-nav exercise-nav shell" aria-label="Challenge navigation">
+      <a class="wordmark" href="/">act<span>.</span></a>
+      <a class="btn" href="/?verification=1">← Challenges</a>
+    </nav>
+  </header>
+  <main class="exercise-content">
+    <section class="exercise-heading">
+      <h1 id="probe-title">Light</h1>
+      <p class="step-subtitle">Pay attention.</p>
+      <p id="probe-description" class="flow-intro"></p>
+    </section>
+    <p id="error" class="notice error" role="alert" hidden></p>
+    <section id="device-panel" class="card" aria-live="polite" hidden></section>
+    <section id="stage" class="card stage"></section>
+    <section id="outcome" class="card challenge-result" aria-live="polite" hidden></section>
+  </main>
+  <script type="module" src="./brightness.js"></script>
+</body>
+</html>

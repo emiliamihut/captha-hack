@@ -1,0 +1,3 @@
+browser-use==0.13.11
+playwright==1.65.3
+python-dotenv==1.2.2

@@ -48,7 +48,7 @@ async def test_sesiune_noua(boot):
     app = await boot()
     created = await app.api('POST', '/sessions')
     assert created.status == 201
-    assert [probe['id'] for probe in created.body['probes']] == ['haptic', 'ecou']
+    assert [probe['id'] for probe in created.body['probes']] == ['haptic', 'ecou', 'brightness']
     assert created.body['verdict'] == 'pending'
     assert created.body['device'] is None
     assert all(probe['status'] == 'idle' and probe['result'] is None for probe in created.body['probes'])
@@ -214,8 +214,10 @@ async def test_ecou_un_om_adevarat(boot):
         assert sorted(key for key in check if key not in ('attempt', 'round')) == ['id', 'label', 'state']
     # fiecare desen e verificat, nu doar primele doua
     assert {check.get('attempt') for check in checks} == {0, 1, 2, 3, None}
-    # cate o intrare pentru fiecare runda (None daca motorul de analiza nu a putut rula)
-    assert len(sent['preview']['rounds']) == 2
+    # cate o intrare pentru fiecare runda, cu ce a masurat motorul de analiza
+    rounds = sent['preview']['rounds']
+    assert len(rounds) == 2
+    assert all(entry is not None and entry['ideals'] for entry in rounds), 'motorul de analiză Ecou nu a rulat'
 
     saved = saved_records(app)[0]
     assert saved['verdict'] == 'human'
@@ -608,7 +610,7 @@ async def test_tokenul(boot):
     assert (await verify({'token': issued.body['token']})).status == 401
 
     first = await verify({'secret': 'secretul-site-ului', 'token': issued.body['token']})
-    assert first.body == {'success': True, 'verdict': 'bot', 'probes': {'haptic': None, 'ecou': 'bot'}}
+    assert first.body == {'success': True, 'verdict': 'bot', 'probes': {'haptic': None, 'ecou': 'bot', 'brightness': None}}
     second = await verify({'secret': 'secretul-site-ului', 'token': issued.body['token']})
     assert second.body == {'success': False, 'error': 'invalid_or_used_token'}
     assert (await verify({'secret': 'secretul-site-ului'})).body == {'success': False, 'error': 'invalid_or_used_token'}
@@ -669,8 +671,8 @@ async def test_limita_de_sesiuni_si_cereri_stricate(boot):
 async def test_paginile_si_fisierele_comune(boot):
     """paginile și fișierele comune sunt servite"""
     app = await boot()
-    routes = ['/', '/haptic/', '/ecou/', '/device/', '/css/base.css', '/js/api.js', '/shared/verdict.js',
-              '/shared/haptic.js', '/shared/device-channel.js', '/socket.io/socket.io.esm.min.js']
+    routes = ['/', '/haptic/', '/ecou/', '/brightness/', '/privacy.html', '/fonts/inter.woff2', '/device/', '/css/base.css', '/js/api.js', '/shared/verdict.js',
+              '/shared/haptic.js', '/shared/brightness.js', '/shared/device-channel.js', '/socket.io/socket.io.esm.min.js']
     for route in routes:
         response = await app.get(route)
         assert response.status == 200, route

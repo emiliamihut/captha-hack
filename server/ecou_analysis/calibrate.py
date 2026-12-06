@@ -8,7 +8,7 @@ import json
 from collections import defaultdict
 import numpy as np
 from .main import analyze
-from .classifier import features, FEATURES
+from .classifier import features, FEATURES, REFERENCE_VERSION
 
 
 def build_reference(sessions):
@@ -21,7 +21,7 @@ def build_reference(sessions):
         if result['shape'] == 'unknown' or result['device'] == 'unknown' or 'pair' not in result['metrics']:
             continue
         groups[f"{result['shape']}:{result['device']}"][participant].append(features(result['metrics']))
-    output = {'version':1,'groups':{}}
+    output = {'version':REFERENCE_VERSION,'groups':{}}
     for key, participants in groups.items():
         bands = {}
         for name in FEATURES:

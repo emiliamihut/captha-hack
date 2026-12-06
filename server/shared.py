@@ -90,6 +90,15 @@ def digit_pattern(digit: int) -> list:
     return pattern
 
 
+# ── Proba de luminozitate (shared/brightness.js) ──────────────────────────────
+# Acelasi interval de observare pentru orice numar: durata lui nu spune nimic despre cod.
+
+BRIGHTNESS_CODE_LENGTH = 1
+BRIGHTNESS_MAX_DIGIT = 9
+BRIGHTNESS_OBSERVE_MS = 7000
+BRIGHTNESS_WINDOW_MS = 39_000
+
+
 # ── Verdicte (shared/verdict.js) ──────────────────────────────────────────────
 
 VERDICTS = ('human', 'unclear', 'bot')

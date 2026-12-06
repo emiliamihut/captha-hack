@@ -11,13 +11,13 @@ from urllib.parse import urlsplit
 from aiohttp import web
 from yarl import URL
 
-from .config import lan_addresses
+from .config import LOCAL_ADDRESSES, lan_addresses
 from .errors import HttpError
 from .qr import qr_svg
-from .shared import to_json
+from .shared import BRIGHTNESS_OBSERVE_MS, BRIGHTNESS_WINDOW_MS, to_json
 
-LOCAL_ADDRESSES = ('127.0.0.1', '::1', '::ffff:127.0.0.1')
 _PAIR_FRAGMENT = re.compile(r'(pair=[A-Za-z0-9_-]{16,64})?')
+_LOCAL_HOST = re.compile(r'(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?', re.IGNORECASE)
 
 
 class Limiter:
@@ -68,6 +68,12 @@ async def read_body(request: web.Request):
 
 def _field(body, name):
     return body.get(name) if isinstance(body, dict) else None
+
+
+def _same_origin(request: web.Request) -> bool:
+    """Cererea vine de la o pagina a acestui server (sau nu vine dintr-un browser)."""
+    origin = request.headers.get('Origin')
+    return not origin or origin == f"{request.scheme}://{request.headers.get('Host', '')}"
 
 
 def create_routes(config, probes, sessions, devices, runner, tokens) -> list:
@@ -188,7 +194,58 @@ def create_routes(config, probes, sessions, devices, runner, tokens) -> list:
     # ── Probe ──────────────────────────────────────────────────────────────────
 
     async def start_probe(request: web.Request) -> web.Response:
-        return reply(await runner.start(session_of(request), probe_of(request)))
+        session = session_of(request)
+        probe = probe_of(request)
+        # Doar demo local: o pagina de la distanta nu are voie sa umble la ecranul acestui calculator.
+        if probe.id == 'brightness' and config.brightness_local_token:
+            local = (
+                is_local_demo(request)
+                and _LOCAL_HOST.fullmatch(request.headers.get('Host', '')) is not None
+                and _same_origin(request)
+                and request.headers.get('Sec-Fetch-Site') not in ('cross-site', 'same-site')
+            )
+            if not local:
+                raise HttpError(403, 'brightness_local_only',
+                                'Deschide verificarea prin lumină pe http://localhost, pe calculatorul care rulează helperul.')
+            devices.auto_pair_brightness(session)
+        return reply(await runner.start(session, probe))
+
+    # Pagina intreaba cand are voie sa raspunda. Pana la sfarsitul intervalului de observare nu
+    # afla daca helperul a terminat mai devreme: durata redarii ar spune ceva despre numar.
+    async def brightness_status(request: web.Request) -> web.Response:
+        session = session_of(request)
+        state = session.probes.get('brightness')
+        run = state.run if state is not None else None
+        play_id = run.secret.get('play_id') if run is not None else None
+        if play_id is None or play_id != request.query.get('id'):
+            return reply({'state': 'failed'})
+        started = run.secret['started']
+        release = started + BRIGHTNESS_OBSERVE_MS
+        now = config.now()
+        if now < release:
+            return reply({'state': 'observing'})
+        if now > started + BRIGHTNESS_WINDOW_MS:
+            return reply({'state': 'failed'})
+        playback = devices.brightness_playback(session, play_id, release)
+        return reply({'state': 'ready' if playback == 'ok' else 'failed'})
+
+    # Pagina isi reinnoieste dreptul scurt asupra ecranului; plecarea ei anuleaza doar redarea aceasta.
+    async def brightness_control(request: web.Request) -> web.Response:
+        body = await read_body(request)
+        if not _same_origin(request) or request.headers.get('Sec-Fetch-Site') == 'cross-site':
+            raise HttpError(403, 'brightness_origin', 'Origine nepermisă.')
+        session = session_of(request)
+        state = session.probes.get('brightness')
+        run = state.run if state is not None else None
+        play_id, action = _field(body, 'id'), _field(body, 'action')
+        if action not in ('lease', 'cancel') or not isinstance(play_id, str):
+            raise HttpError(400, 'bad_payload', 'Comandă invalidă.')
+        if run is not None and run.secret.get('play_id') == play_id:
+            if devices.brightness_playback(session, play_id) == 'pending':
+                devices.send_to_device(session, {'probe': 'brightness', 'type': action, 'payload': {'id': play_id}})
+            if action == 'cancel':
+                state.run = None
+        return web.Response(status=204)
 
     async def submit_probe(request: web.Request) -> web.Response:
         body = await read_body(request)
@@ -240,6 +297,8 @@ def create_routes(config, probes, sessions, devices, runner, tokens) -> list:
         web.post('/api/sessions/{sid}/device', pair_device),
         web.post('/api/sessions/{sid}/pair-link', pair_link),
         web.delete('/api/sessions/{sid}/device', release_device),
+        web.get('/api/sessions/{sid}/probes/brightness/status', brightness_status),
+        web.post('/api/sessions/{sid}/probes/brightness/control', brightness_control),
         web.post('/api/sessions/{sid}/probes/{probe}/start', start_probe),
         web.post('/api/sessions/{sid}/probes/{probe}/submit', submit_probe),
         web.post('/api/sessions/{sid}/token', issue_token),

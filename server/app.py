@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import signal
 from pathlib import Path
 
 import socketio
@@ -38,6 +39,16 @@ TEXT_TYPES = {
     '.svg': 'image/svg+xml',
     '.txt': 'text/plain',
 }
+
+
+def stop_on_signal(stop: asyncio.Event) -> None:
+    """La Ctrl+C sau la oprire, `stop` e setat si serverul inchide frumos."""
+    loop = asyncio.get_running_loop()
+    for name in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(name, stop.set)
+        except NotImplementedError:  # Windows
+            signal.signal(name, lambda *_: loop.call_soon_threadsafe(stop.set))
 
 
 async def _no_server_header(request: web.Request, response: web.StreamResponse) -> None:

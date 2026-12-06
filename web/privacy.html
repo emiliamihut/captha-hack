@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy · act.</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/css/base.css">
+</head>
+<body class="policy-page">
+  <header class="site-header"><nav class="site-nav shell" aria-label="Main navigation"><a class="wordmark" href="/">act<span>.</span></a><a href="/">Back to verification</a></nav></header>
+  <main class="policy-content">
+    <h1>Privacy Policy</h1>
+    <p class="policy-note">Draft notice for the current implementation. Legal review is required before public deployment.</p>
+    <section>
+      <h2>What verification uses</h2>
+      <p>Echo sends drawing coordinates, event times and pointer type to the verification server. It also measures how long you take to start and finish a drawing. Where provided by your device, the recording may include pressure, contact size and pen tilt. The server stores drawing records and analyzes movement and shape similarity.</p>
+      <p>Light and Haptics use your numeric answers and playback information from the connected helper or phone. The server records each completed challenge's time, attempt number, verdict and score. It uses IP addresses for request limits.</p>
+    </section>
+    <section>
+      <h2>Sessions and devices</h2>
+      <p>A session identifier is kept in browser session storage. The server keeps sessions and verification tokens in memory with configurable expiration. The server's device enrollment list stores device names, public keys, identifiers and enrollment times. The companion browser or helper can retain device enrollment information locally to reconnect.</p>
+      <p>Challenge playback and device state use the existing protected device channel. When another site requests verification, it can redeem a one-time token to receive the overall verdict and individual challenge verdicts.</p>
+    </section>
+    <section>
+      <h2>Storage and review</h2>
+      <p>Drawing records, analysis, result logs and device enrollment records are stored on disk. The current implementation does not automatically delete those records.</p>
+      <p>The deployment operator still needs to confirm who controls this data, how long it is retained, who can access it, whether it is shared, and how people can contact the operator or exercise applicable rights.</p>
+    </section>
+  </main>
+</body>
+</html>

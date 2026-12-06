@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from .app import create_app
+from .app import create_app, stop_on_signal
 from .config import DEV_SITE_SECRET, ROOT, lan_addresses
 
 WATCH_SECONDS = 0.5
@@ -53,9 +53,7 @@ async def main() -> None:
         say('  SITE_SECRET nu e setat: se folosește secretul de dezvoltare.')
 
     stop = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    for name in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(name, stop.set)
+    stop_on_signal(stop)
     await stop.wait()
     await app.close()
 

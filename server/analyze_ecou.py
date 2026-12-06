@@ -28,9 +28,20 @@ async def _settle(stdin) -> None:
         pass
 
 
+def _python() -> str:
+    """Interpretorul motorului: ECOU_PYTHON, apoi mediul propriu al motorului (daca cineva
+    si l-a facut in server/ecou_analysis/.venv), apoi cel cu care merge serverul."""
+    chosen = os.environ.get('ECOU_PYTHON')
+    if chosen:
+        return chosen
+    own = ROOT / 'server' / 'ecou_analysis' / '.venv'
+    own = own / 'Scripts' / 'python.exe' if os.name == 'nt' else own / 'bin' / 'python'
+    return str(own) if own.exists() else sys.executable
+
+
 async def analyze_ecou(record: dict) -> dict:
     """Trimite o runda (aceeasi figura desenata de doua ori) motorului si ii intoarce raspunsul."""
-    python = os.environ.get('ECOU_PYTHON') or sys.executable
+    python = _python()
     args = ['-m', 'server.ecou_analysis']
     if os.environ.get('ECOU_REFERENCE'):
         args += ['--reference', os.environ['ECOU_REFERENCE']]

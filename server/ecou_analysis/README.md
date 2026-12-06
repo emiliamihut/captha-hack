@@ -27,6 +27,10 @@ The live page sends objects such as `{ "x":100, "y":200, "t":0, "pressure":0.4, 
 
 Without a trusted reference the verdict is `unclear` and score `null`, even for synthetic copies. Demo fixtures are not real human data and cannot establish accuracy. A reference score is the fraction of available selected metrics within descriptive human bands, not a probability. Out-of-band traces and exact copies remain `unclear`; no `bot` verdict is enabled in this conservative prototype. Do not send internal metrics, calibration bands or thresholds back to a public client; return the verdict only (and the backend's token if applicable). Keep analysis code, reference and participant data private; the repository archive only proves current static mounts, not deployment security.
 
+## Raw comparison (version 2)
+
+The primary pair score uses 128 equally spaced arc-length samples in the original canvas coordinate system. No independent translation, rotation, scaling or closure is applied. `metrics.spatial.memory` reports raw RMSE in CSS pixels and `100/(1+RMSE/R1)`, where R1 is the RMS radius of the first drawing, shared by both traces. This is a geometric similarity index, not a human probability. Start-relative RMSE, Procrustes, and DTW remain diagnostics. `pair.roughness` uses raw error vectors; `aligned_roughness` is auxiliary. With large acquisition gaps the engine abstains from the primary comparison. Rebuild any version-1 calibration reference and validate again before use; version 1 is ignored.
+
 ## Calibration (offline)
 
 Collect consented samples, assign anonymous `participantId` per person, label sessions in a trusted collection process, and keep the raw sessions local. A JSON array of sessions with `kind: "human"`, `participantId`, `challenge.shape`, `device` and `attempts` is accepted. Keep separate people for validation and final testing. Build per-shape/device bands (at least 20 distinct participants **per group**, participant-weighted medians, 5th–95th percentiles):

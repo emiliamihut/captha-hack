@@ -1,43 +1,39 @@
 <!doctype html>
-<html lang="ro">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Vibrații · Ești uman?</title>
+  <title>Companion device · act.</title>
   <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/css/base.css">
 </head>
-<body>
-  <header class="topbar">
-    <span class="brand"><span class="dot" aria-hidden="true"></span>Ești uman?</span>
-    <span id="connection" class="status muted small" data-on="false">se conectează</span>
+<body class="device-page">
+  <header class="site-header">
+    <div class="site-nav shell">
+      <a class="wordmark" href="/">act<span>.</span></a>
+      <span id="connection" class="status small" data-on="false">Connecting…</span>
+    </div>
   </header>
-
-  <main class="page narrow">
+  <main class="device-content">
+    <h1>Companion device</h1>
     <p id="error" class="notice error" role="alert" hidden></p>
-    <p id="unsupported" class="notice" hidden>Telefonul acesta nu poate vibra din browser: pe iPhone, niciun browser (Safari, Chrome) nu are voie. Pentru proba haptică folosește un telefon Android cu Chrome sau helperul de trackpad de pe Mac.</p>
-
-    <p id="desktop" class="notice" hidden>Pagina asta e pentru telefon. Pe calculator, browserul nu poate vibra trackpadul: pe MacBook pornește helperul în terminal, cu <code>npm run trackpad</code>.</p>
-
+    <p id="unsupported" class="notice" hidden>This browser cannot vibrate. Use an Android phone with vibration support or a supported Mac trackpad.</p>
+    <p id="desktop" class="notice" hidden>For trackpad vibrations on a Mac, open the trackpad helper.</p>
     <section id="unpaired" class="card" hidden>
-      <h2>Telefonul pentru proba haptică</h2>
-      <p>Aici simți cifrele probei, prin vibrații. Ca să-l legi, scanează codul QR din pagina de pe calculator.</p>
-      <p class="muted small">Sau tastează acolo, la „Dispozitiv”, codul acesta:</p>
+      <h2>Pair your phone</h2>
+      <p>Enter this code on the verification screen, or scan a pairing QR code.</p>
       <p id="code" class="device-code" aria-live="polite"></p>
     </section>
-
     <section id="paired" class="card" hidden>
-      <h2>Proba haptică</h2>
+      <h2>Haptics</h2>
       <div id="haptic" class="stack" aria-live="polite"></div>
-      <button id="release" class="btn" type="button">Eliberează dispozitivul</button>
+      <button id="release" class="btn" type="button">Disconnect device</button>
     </section>
-
     <section id="debug" class="card" hidden>
-      <h2>Mesaje primite</h2>
+      <h2>Debug messages</h2>
       <ul id="log" class="log"></ul>
     </section>
   </main>
-
   <script type="module" src="./device.js"></script>
 </body>
 </html>

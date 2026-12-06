@@ -3,23 +3,26 @@
 Verificare umană fără CAPTCHA clasic. Repo-ul are trei părți:
 
 - **Serviciul de verificare** (`server/`, `web/`, `shared/`): ține sesiunile, rulează probele și dă verdictul. Tot ce contează se hotărăște pe server.
-- **Două probe**: codul prin vibrații (`haptic`) și Ecou (`ecou`).
+- **Trei probe**: codul prin vibrații (`haptic`), Ecou (`ecou`) și verificarea prin lumină (`brightness`).
 - **Un site de test** (`demo-site/`): alt server, cu API-ul lui, care folosește serviciul așa cum l-ar folosi orice site.
 
 ## Pornire
 
-Serviciul, site-ul de test și testele sunt scrise în Python (aiohttp, python-socketio). Paginile din `web/` și `shared/` sunt JavaScript, fiindcă rulează în browser. Helperul de trackpad e în Swift, cu un curier în Node.
+Serviciul, site-ul de test și testele sunt scrise în Python (aiohttp, python-socketio). Paginile din `web/` și `shared/` sunt JavaScript, fiindcă rulează în browser. Helperul de trackpad e în Swift, cu un curier în Node; helperul de luminozitate e în Node.
 
-Ai nevoie de Python 3.9 sau mai nou. Node (22 sau mai nou) și `npm install` sunt necesare doar pentru helperul de trackpad din terminal (`npm run trackpad`).
+Ai nevoie de Python 3.9 sau mai nou și de Node 22 sau mai nou. Comenzile npm pornesc Python-ul din `.venv` (`scripts/python.js`), la fel pe macOS, Linux și Windows; helperele de trackpad și de luminozitate rulează în Node.
 
 ```bash
+npm install     # o dată
 npm run setup   # o dată: mediul Python din .venv, cu tot ce e în requirements.txt
-npm run dev     # serviciul de verificare: http://localhost:3000 (repornește singur când se schimbă codul din server/)
+npm run dev     # serviciul de verificare, http://localhost:3000, împreună cu helperul de luminozitate
 npm run site    # în alt terminal, site-ul de test: http://localhost:4000
 npm test
 ```
 
-Fără npm, aceleași comenzi:
+`npm run dev` deschide singur pagina în browser; `NO_OPEN=1 npm run dev` nu o mai deschide. Doar serviciul, repornit singur când se schimbă codul din `server/`: `npm run dev:server`. Doar serviciul, fără repornire: `npm start`.
+
+Fără npm, aceleași comenzi (pe Windows, `.venv\Scripts\python` în loc de `.venv/bin/python`):
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
@@ -40,7 +43,7 @@ Pentru vibrații adevărate, vezi [Proba haptică](#proba-haptică).
 
 ### Pornire cu analiza Ecou
 
-Motorul de analiză (`server/ecou_analysis`) rulează cu același Python ca serverul, din `.venv`, deci nu e nimic de instalat separat: NumPy și SciPy sunt în `requirements.txt`. Ca să-l rulezi cu alt interpretor, setează `ECOU_PYTHON` la calea lui înainte de `npm run dev`.
+Motorul de analiză (`server/ecou_analysis`) rulează cu același Python ca serverul, din `.venv`, deci nu e nimic de instalat separat: NumPy și SciPy sunt în `requirements.txt`. Dacă motorul are un mediu al lui în `server/ecou_analysis/.venv`, serverul îl folosește pe acela. Ca să-l rulezi cu alt interpretor, setează `ECOU_PYTHON` la calea lui înainte de a porni serverul.
 
 Deschide `http://localhost:3000/ecou/`. Proba cere două figuri diferite, fiecare desenată de două ori (întâi liber, apoi din memorie), fiecare figură din alt punct de pornire: patru desene. Sesiunea, verificările și analiza se salvează în `data/ecou/`; `challenge.rounds` spune ce s-a cerut, iar desenele 1–2 și 3–4 sunt cele două runde. Motorul Python primește câte o rundă, în forma de dinainte (`challenge.shape` și două desene), iar rezultatele lui stau în `analyses`. Pentru o referință validată a motorului Python, setează `ECOU_REFERENCE` la calea fișierului privat.
 
@@ -50,7 +53,7 @@ Ce înregistrează pagina e descris la începutul fișierului `web/ecou/capture.
 
 Verdictul îl dă `server/ecou_verdict.py`, pe toate cele patru desene la un loc, din ce a înregistrat pagina, și merge și fără motorul de analiză. Nu întreabă dacă desenul e imperfect, fiindcă un program își poate adăuga greșeli. Întreabă dacă greșelile arată ca ale unei mâini și dacă semnalele se potrivesc între ele. Fiecare verificare spune „firesc”, „indiciu de program” sau „nu se poate spune”; ce lipsește (apăsare, drumul cursorului la deget) nu e pedepsit.
 
-- **Imposibilități**, care dau singure „Pare automat”: evenimente create de un script, browser condus de un program, deget pe un calculator fără ecran tactil, desene mai lungi decât a trecut pe ceasul serverului, un desen văzut deja în altă sesiune (`server/ecou-replay.js` îl recunoaște și mutat, mărit, rotit sau întors în oglindă; memoria ține cât merge serverul), două desene cu aceleași momente de timp, chiar la figuri diferite.
+- **Imposibilități**, care dau singure „Pare automat”: evenimente create de un script, browser condus de un program, deget pe un calculator fără ecran tactil, desene mai lungi decât a trecut pe ceasul serverului, un desen văzut deja în altă sesiune (`server/ecou_replay.py` îl recunoaște și mutat, mărit, rotit sau întors în oglindă; memoria ține cât merge serverul), două desene cu aceleași momente de timp, chiar la figuri diferite.
 - **Perechea**, la fiecare figură: desenul repetat nu e copia primului, nici ca formă, nici ca ritm. Dacă nu prea seamănă, nu se spune nimic: sunt oameni care repetă prost.
 - **Toate desenele**: pornesc din punctele alese de server, pauzele și duratele nu se repetă la fel de patru ori, iar dispozitivul are același ritm în toate.
 - **Mișcarea**: viteza variază, desenul pornește și se oprește lin, mâna încetinește la colțuri, linia nu tremură ca un zgomot adăugat, nicio porțiune nu e trasă cu rigla.
@@ -67,6 +70,28 @@ Lista verificărilor („Radiografie”) și scorurile ajung doar la o pagină d
 
 Pentru strâns date etichetate, pornește serverul cu `ECOU_COLLECT=1` și deschide `http://localhost:3000/ecou/?kind=human&participant=p07&device=trackpad`. Fără `ECOU_COLLECT=1`, `kind` și `participant` din adresă sunt ignorate.
 
+### Demo Ecou cu agentul Claude
+
+Agentul deschide proba Ecou într-o fereastră vizibilă și marchează comenzile cu chenare colorate. Tu apeși „Pornește proba” și desenezi forma de două ori. Claude citește rezultatul afișat și îl rezumă în română.
+
+Instalează dependențele demo-ului în mediul lui virtual, din directorul proiectului.
+
+```bash
+python3.12 -m venv browser_demo/.venv
+browser_demo/.venv/bin/python -m pip install -r browser_demo/requirements.txt
+browser_demo/.venv/bin/python -m playwright install chromium
+```
+
+Adaugă în `.env` cheia ta API Anthropic (`ANTHROPIC_API_KEY=...`). Implicit, demo-ul folosește `claude-sonnet-5-5`. Poți seta `CLAUDE_MODEL` dacă ai nevoie de alt model Claude. [Chei API Anthropic](https://platform.claude.com/settings/keys)
+
+Pornește aplicația cu `npm run dev`, apoi rulează demo-ul în alt terminal.
+
+```bash
+browser_demo/.venv/bin/python -m browser_demo.claude_demo
+```
+
+Dacă aplicația rulează pe alt port, adaugă `--port 3002` sau portul afișat de server. Pentru un Chrome deja instalat, adaugă `--chrome` urmat de calea către executabil. Cu `--smoke` poți verifica navigarea până la Ecou fără apeluri la Claude.
+
 ## Ce e gata și ce urmează
 
 | Parte | Stare |
@@ -79,6 +104,8 @@ Pentru strâns date etichetate, pornește serverul cu `ECOU_COLLECT=1` și desch
 | Proba haptică în pagină și pe telefon | Gata: tastele 1–5 și bara de timp; telefonul Android vibrează din Chrome |
 | Helperul de trackpad (MacBook) | Gata: `npm run trackpad` |
 | Aplicația helper pentru Mac (fără terminal) | Gata: `npm run app` o construiește, pagina o dă la descărcare. Nesemnată cu cont Apple: prima deschidere trebuie permisă din Configurări sistem |
+| Proba de luminozitate pe server | Gata, cu teste (`test/test_brightness.py`): numărul pleacă doar spre helper, răspunsul se primește abia după intervalul de observare și doar cu redarea confirmată |
+| Helperul de luminozitate (macOS, Windows, Linux) | Gata: `npm run dev` îl pornește și îl leagă singur de pagina locală; vezi `helpers/brightness/README.md` |
 | Ecou pe server | Validează traseele și dă verdictul om / automat din verificările de mai sus, cu teste pe desene reale și pe imitatori; apelează motorul de analiză și salvează totul privat. De măsurat pe deget, creion și mouse |
 | Ecou în pagină | Capturează patru desene pe nevăzute (două figuri, fiecare de două ori), cu mouse, trackpad (ținut apăsat sau clic–clic), deget sau creion, și trimite automat datele |
 
@@ -108,9 +135,10 @@ server/             serviciul de verificare (Python)
     __init__.py     lista probelor și contractul lor
     haptic.py
     ecou.py
+    brightness.py
 web/
   index.html        pagina principală: probe, dispozitiv, verdict
-  haptic/  ecou/    paginile probelor
+  haptic/  ecou/  brightness/   paginile probelor
   device/           pagina de dispozitiv (telefon)
   js/api.js         legătura cu serverul
   js/probe.js       partea comună a paginilor de probă
@@ -119,10 +147,15 @@ web/
   vendor/           clientul socket.io al paginilor
 shared/             cod al paginilor și al helperului (servit la /shared/); serverul are aceleași valori în server/shared.py
   haptic.js         timpii și tiparul vibrațiilor (telefon, trackpad)
+  brightness.js     timpii probei de luminozitate (pagină, helper)
   local-helper.js   portul pe care pagina găsește helperul de trackpad de pe același Mac
   device-channel.js protocolul criptat al dispozitivului (pagina de telefon, helper)
 helpers/trackpad/   helperul care vibrează trackpadul MacBook-ului (trackpad.js, player.swift)
   app/              același helper ca aplicație de Mac, din bara de meniu: `npm run app`
+helpers/brightness/ helperul care scade luminozitatea ecranului (Node): `npm run dev` îl pornește
+scripts/
+  python.js         pornește Python-ul din .venv pentru comenzile npm (și pe Windows)
+  dev-with-brightness.js   `npm run dev`: serviciul și helperul de luminozitate, împreună
 demo-site/          site-ul de test: server.py și public/
 test/               testele serviciului, ale helperului și ale site-ului de test (pytest)
 requirements.txt    pachetele Python

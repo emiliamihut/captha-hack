@@ -49,6 +49,17 @@ def test_proba_haptica():
     assert shared.WINDOW_MS == shared.play_ms(shared.MAX_DIGIT) + shared.ANSWER_MS
 
 
+def test_proba_de_luminozitate():
+    """proba de luminozitate: aceiași timpi în Python și în pagină și helper"""
+    js = constants('shared/brightness.js')
+    assert js['CODE_LENGTH'] == shared.BRIGHTNESS_CODE_LENGTH
+    assert js['MAX_DIGIT'] == shared.BRIGHTNESS_MAX_DIGIT
+    assert js['OBSERVE_MS'] == shared.BRIGHTNESS_OBSERVE_MS
+    assert js['WINDOW_MS'] == shared.BRIGHTNESS_WINDOW_MS
+    # helperul are timp sa termine redarea inainte ca pagina sa poata raspunde
+    assert shared.BRIGHTNESS_OBSERVE_MS < shared.BRIGHTNESS_WINDOW_MS
+
+
 def test_verdictele():
     """verdictele: aceleași nume în Python și în paginile din browser"""
     text = (ROOT / 'shared/verdict.js').read_text(encoding='utf-8')

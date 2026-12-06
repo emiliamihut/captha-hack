@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import signal
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -24,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))  # pornit ca script, din orice folder
 
-from server.app import static_files  # noqa: E402
+from server.app import static_files, stop_on_signal  # noqa: E402
 from server.config import DEMO_SITE_PORT, DEV_SITE_SECRET  # noqa: E402
 from server.store import iso_now  # noqa: E402
 
@@ -145,8 +144,7 @@ async def main() -> None:
         raise SystemExit(f'Site-ul de test nu a putut porni: {error}') from None
     print(f'Site-ul de test a pornit: http://localhost:{port}', flush=True)
     stop = asyncio.Event()
-    for name in (signal.SIGINT, signal.SIGTERM):
-        asyncio.get_running_loop().add_signal_handler(name, stop.set)
+    stop_on_signal(stop)
     await stop.wait()
     await site.close()
 

@@ -1,33 +1,33 @@
 <!doctype html>
-<html lang="ro">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cartea de oaspeți</title>
+  <title>Guestbook</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/site.css">
 </head>
 <body>
   <main>
     <header>
-      <p class="kicker">Site de test</p>
-      <h1>Cartea de oaspeți</h1>
-      <p class="lead">Aici scriu doar oameni. Înainte de publicare treci printr-o verificare făcută de alt server.</p>
+      <p class="kicker">Integration demo</p>
+      <h1>Guestbook</h1>
+      <p class="lead">To post a message, verify with act.</p>
     </header>
 
     <form id="form">
-      <label>Numele tău
+      <label>Your name
         <input name="name" maxlength="40" required autocomplete="name">
       </label>
-      <label>Mesajul
+      <label>Message
         <textarea name="text" maxlength="280" rows="3" required></textarea>
       </label>
-      <button type="submit">Verifică-mă și publică</button>
+      <button type="submit">Verify and post</button>
       <p id="status" role="status"></p>
     </form>
 
     <section aria-labelledby="list-title">
-      <h2 id="list-title">Mesaje</h2>
+      <h2 id="list-title">Messages</h2>
       <ul id="messages"></ul>
     </section>
   </main>

@@ -5,8 +5,8 @@ cryptography>=42
 segno>=1.6
 
 # Motorul de analiza Ecou (server/ecou_analysis)
-numpy
-scipy
+numpy>=2.0,<3
+scipy>=1.13,<2
 
 # Teste (python -m pytest)
 pytest>=8

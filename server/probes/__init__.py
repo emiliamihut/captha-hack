@@ -25,6 +25,7 @@ ctx:
   now()                          ceasul serverului in ms (in teste poate fi fals)
   send_to_device(type, payload)  mesaj catre dispozitivul legat; intoarce False daca lipseste
   send_to_page(type, payload)    mesaj catre pagina
+  brightness_playback(id, by)    ce s-a ales de redarea `id` pe helperul de luminozitate
   save(record)                   (async) scrie un fisier in data/<id>/ si ii intoarce calea
   memory                         dict al probei, gol la pornirea serverului; ramane intre sesiuni
   log(error)                     jurnalul serverului
@@ -32,9 +33,10 @@ ctx:
 
 from __future__ import annotations
 
+from .brightness import probe as brightness
 from .ecou import probe as ecou
 from .haptic import probe as haptic
 
 
 def default_probes() -> dict:
-    return {probe.id: probe for probe in (haptic, ecou)}
+    return {probe.id: probe for probe in (haptic, ecou, brightness)}

@@ -31,6 +31,8 @@ un "human", urmatoarea asteapta, de fiecare data de doua ori mai mult.
 from __future__ import annotations
 
 import asyncio
+import hmac
+import math
 import re
 import secrets
 import time
@@ -38,6 +40,7 @@ import time
 from socketio.exceptions import ConnectionRefusedError as Refused
 
 from .channel import Handshake, parse_public_key
+from .config import LOCAL_ADDRESSES
 from .errors import HttpError
 from .shared import VERSION
 
@@ -48,6 +51,7 @@ HANDSHAKE_MS = 10_000  # cat asteptam dovada dupa conectare
 HANG_UP_GRACE_MS = 2000  # cat ii lasam clientului sa inchida singur dupa ramas-bun
 
 _NOTHING = object()
+_LOCAL_TOKEN = re.compile(r'[a-f0-9]{64}')
 
 
 def page_room(session_id: str) -> str:
@@ -68,6 +72,9 @@ class Device:
         self.session_id = None
         self.ready = False
         self.haptics = True
+        self.brightness = False  # helperul de luminozitate
+        self.local_brightness = False  # ... pornit de lansatorul local
+        self.brightness_run = None  # redarea in curs: { id, session_id, status, completed_at }
 
 
 class _Connection:
@@ -78,6 +85,8 @@ class _Connection:
         self.device_id = None
         self.name = ''
         self.haptics = True
+        self.brightness = False
+        self.local_brightness = False
         self.seal = None  # pus la primire: pana atunci dispozitivul nu e legat de nimic
 
 
@@ -102,6 +111,7 @@ class Devices:
         sio.on('device:release', self._on_release)
         sio.on('device:pair', self._on_pair)
         sio.on('device:ready', self._on_ready)
+        sio.on('device:brightness-complete', self._on_brightness_complete)
         sessions.on_remove(self._session_removed)
 
     # ── Ce pleaca spre clienti ─────────────────────────────────────────────────
@@ -272,12 +282,26 @@ class Devices:
             connection.key = key
             connection.device_id = key.id
             connection.name = clean_name(auth.get('name'))
-            connection.haptics = auth.get('haptics') is not False  # helperii care nu spun nimic pot vibra
+            connection.brightness = auth.get('brightness') is True
+            connection.local_brightness = connection.brightness and self._local_helper(environ, auth.get('localToken'))
+            # helperii care nu spun nimic pot vibra; cel de luminozitate nu
+            connection.haptics = not connection.brightness and auth.get('haptics') is not False
             self._connections[sid] = connection
             # dupa ce conectarea e confirmata: abia atunci clientul asculta
             self._sio.start_background_task(self._admit_safely, sid, connection)
             return
         raise Refused('bad_role')
+
+    def _local_helper(self, environ, given) -> bool:
+        """Doar helperul pornit de lansatorul local stie tokenul acestei porniri."""
+        token = self._config.brightness_local_token
+        request = environ.get('aiohttp.request') if isinstance(environ, dict) else None
+        return (
+            request is not None and request.remote in LOCAL_ADDRESSES
+            and isinstance(token, str) and _LOCAL_TOKEN.fullmatch(token) is not None
+            and isinstance(given, str) and _LOCAL_TOKEN.fullmatch(given) is not None
+            and hmac.compare_digest(token, given)
+        )
 
     async def _admit_safely(self, sid: str, connection: _Connection) -> None:
         try:
@@ -326,6 +350,9 @@ class Devices:
         device.sid = sid
         device.name = connection.name
         device.haptics = connection.haptics
+        device.brightness = connection.brightness
+        device.local_brightness = connection.local_brightness
+        device.brightness_run = None
         device.ready = False  # conexiune noua: asteptam din nou 'device:ready'
         if previous is not None and previous != sid:
             self._drop(previous)
@@ -357,6 +384,7 @@ class Devices:
             return
         device.sid = None
         device.ready = False
+        device.brightness_run = None
         # Legatura ramane, ca un telefon care a adormit sa poata reveni in aceeasi sesiune.
         if device.session_id is None:
             self._devices.pop(device.id, None)
@@ -381,6 +409,15 @@ class Devices:
         if device.session_id is not None:
             self.notify_page(device.session_id)
         return True  # confirmarea: testele asteapta dupa ea
+
+    async def _on_brightness_complete(self, sid, message=None, *args):
+        """Helperul spune ca a terminat redarea. Conteaza doar pentru redarea in curs, o singura data."""
+        device = self._admitted(sid)
+        run = device.brightness_run if device is not None and device.sid == sid and device.brightness else None
+        if run is None or run['status'] != 'pending' or not isinstance(message, dict) or message.get('id') != run['id']:
+            return
+        run['status'] = 'ok' if message.get('ok') is True else 'failed'
+        run['completed_at'] = self._config.now()
 
     # ── Pentru rute si pentru probe ────────────────────────────────────────────
 
@@ -430,7 +467,54 @@ class Devices:
         if device is None:
             return None
         connected = device.sid is not None
-        return {'name': device.name, 'connected': connected, 'ready': connected and device.ready, 'haptics': device.haptics}
+        view = {'name': device.name, 'connected': connected, 'ready': connected and device.ready, 'haptics': device.haptics}
+        if device.brightness:
+            view['brightness'] = True
+        return view
+
+    @staticmethod
+    def _run_of(session, probe_id: str):
+        state = session.probes.get(probe_id) if session is not None else None
+        return state.run if state is not None else None
+
+    def auto_pair_brightness(self, session) -> None:
+        """Leaga de sesiune helperul local de luminozitate, fara cod: e pe acelasi calculator cu pagina."""
+        candidates = [
+            device for device in self._devices.values()
+            if device.local_brightness and device.brightness and device.sid is not None and device.ready
+        ]
+        if len(candidates) != 1:
+            raise HttpError(409, 'brightness_local_unavailable',
+                            'Helperul local nu este pregătit. Verifică terminalul npm run dev și suportul ecranului.')
+        target = candidates[0]
+        if target.session_id == session.id and session.device_id == target.id:
+            return
+        now = self._config.now()
+        if target.brightness_run is not None and target.brightness_run['status'] == 'pending':
+            raise HttpError(409, 'brightness_local_busy', 'Helperul redă deja o secvență.')
+        previous_run = self._run_of(self._sessions.get(target.session_id), 'brightness')
+        if previous_run is not None and previous_run.deadline > now:
+            raise HttpError(409, 'brightness_local_busy', 'O altă verificare prin lumină este încă activă.')
+        old = self._devices.get(session.device_id)
+        old_run = self._run_of(session, 'haptic')
+        if old is not None and old_run is not None and old_run.deadline > now:
+            raise HttpError(409, 'brightness_local_busy', 'Încheie mai întâi proba haptică activă.')
+        if old is not None:
+            self._unbind(old)
+        self._unbind(target)
+        self._bind(target, session)
+
+    def brightness_playback(self, session, play_id, completed_by=math.inf) -> str:
+        """Ce s-a ales de redarea `play_id` pe dispozitivul sesiunii: 'pending', 'ok', 'failed'
+        sau 'lost'. O confirmare sosita dupa `completed_by` nu mai conteaza: 'failed'."""
+        device = self._devices.get(session.device_id)
+        run = device.brightness_run if device is not None and device.sid is not None else None
+        if run is None or run['id'] != play_id or run['session_id'] != session.id:
+            return 'lost'
+        completed_at = run.get('completed_at')
+        if completed_at is not None and completed_at > completed_by:
+            return 'failed'
+        return run['status']
 
     def send_to_device(self, session, message) -> bool:
         """Intoarce False daca sesiunea nu are un dispozitiv conectat."""
@@ -438,6 +522,12 @@ class Devices:
         connection = self._connections.get(device.sid) if device is not None else None
         if connection is None or connection.seal is None:
             return False
+        if message.get('probe') == 'brightness' and message.get('type') == 'play':
+            # o singura redare o data, si numai pe helperul de luminozitate
+            busy = device.brightness_run is not None and device.brightness_run['status'] == 'pending'
+            if not device.brightness or not device.ready or busy:
+                return False
+            device.brightness_run = {'id': message['payload']['id'], 'session_id': session.id, 'status': 'pending'}
         self._emit('probe', connection.seal('probe', message), device.sid)  # criptat: doar dispozitivul il poate citi
         return True
 

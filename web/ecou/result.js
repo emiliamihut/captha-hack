@@ -109,11 +109,12 @@ function comparison(round, attempts, number) {
   const parts = [el('h3', { text: `Figura ${number}: comparație` })];
   const pair = round.comparison;
   if (pair) {
-    parts.push(el('h3', { text: `Reproducere din memorie · ${pixels.format(pair.score)} / 100` }),
+    parts.push(el('h3', { text: `Similaritate geometrică brută · ${pixels.format(pair.score)} / 100` }),
       el('p', { text: `Distanță medie: ${pixels.format(pair.mean_px)} px. RMS: ${pixels.format(pair.rmse_px)} px. Maxim: ${pixels.format(pair.max_px)} px.` }),
-      el('p', { class: 'small muted', text: `Aliniem punctele de pornire. Abaterea RMS reprezintă ${pixels.format(100*pair.relative_rmse)}% din raza RMS comună (${pixels.format(pair.radius_px)} px).` }));
+      el('p', { class: 'small muted', text: `Fără rotire, redimensionare sau mutarea punctelor de pornire. Abaterea RMS reprezintă ${pixels.format(100*pair.relative_rmse)}% din raza RMS a primului desen (${pixels.format(pair.radius_px)} px).` }));
   }
-  if (round.samplingGap) parts.push(el('p', { text: 'Captura are o întrerupere. Comparația folosește porțiunile înregistrate, în ordinea desenării.' }));
+  if (pair?.start_offset_px != null) parts.push(el('p', { class: 'small muted', text: `Decalaj la pornire: ${pixels.format(pair.start_offset_px)} px. RMS relativ la start (doar diagnostic): ${pixels.format(pair.start_relative_rmse_px)} px.` }));
+  if (round.samplingGap) parts.push(el('p', { text: 'Captura are o întrerupere. Similaritatea brută nu poate fi calculată fiabil; repetă proba.' }));
   round.ideals?.forEach((ideal, i) => {
     if (!ideal) return;
     const label = 'Albastru continuu: desenul tău. Portocaliu întrerupt: conturul matematic.';

@@ -27,7 +27,7 @@ function render(messages) {
   if (messages.length === 0) {
     const empty = document.createElement('li');
     empty.className = 'empty';
-    empty.textContent = 'Niciun mesaj încă.';
+    empty.textContent = 'No messages yet.';
     list.replaceChildren(empty);
     return;
   }
@@ -38,7 +38,7 @@ function render(messages) {
       text.textContent = message.text;
       const who = document.createElement('p');
       who.className = 'who';
-      who.textContent = `${message.name} · ${new Date(message.at).toLocaleString('ro-RO')}`;
+      who.textContent = `${message.name} · ${new Date(message.at).toLocaleString('en')}`;
       item.append(text, who);
       return item;
     }),
@@ -51,16 +51,16 @@ function fill(draft) {
 }
 
 async function publish(draft, token) {
-  say('Se verifică…');
+  say('Checking verification…');
   const { ok, data } = await api('POST', '/api/messages', { ...draft, token });
   if (ok) {
     sessionStorage.removeItem(DRAFT_KEY);
     form.reset();
     render(data.messages);
-    say('Mesaj publicat. Verificarea a confirmat un om.', 'ok');
+    say('Message posted.', 'ok');
   } else {
     fill(draft);
-    say(`Nepublicat: ${data.message}`, 'bad');
+    say(`Message not posted. ${data.message}`, 'bad');
   }
 }
 

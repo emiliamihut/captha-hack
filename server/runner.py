@@ -61,6 +61,7 @@ class Runner:
             now=self._config.now,
             send_to_device=lambda kind, payload: self._devices.send_to_device(session, message(kind, payload)),
             send_to_page=lambda kind, payload: self._devices.send_to_page(session, message(kind, payload)),
+            brightness_playback=lambda play_id, completed_by=math.inf: self._devices.brightness_playback(session, play_id, completed_by),
             save=lambda record: self._store.save(probe.id, record),
             memory=self._memories.setdefault(probe.id, {}),
             log=self._config.log,
@@ -88,7 +89,11 @@ class Runner:
                 raise HttpError(409, 'device_required', 'Leagă mai întâi un dispozitiv: scanează codul QR cu telefonul.')
             # conectat, dar inca nu poate reda proba: browserul nu vibreaza deloc (iPhone)
             # sau omul nu a atins inca ecranul
-            if not device['haptics']:
+            if probe.id == 'brightness':
+                if not device.get('brightness'):
+                    raise HttpError(409, 'device_cannot_brightness',
+                                    'Leagă helperul pornit cu npm run brightness, nu telefonul sau trackpadul.')
+            elif not device['haptics']:
                 raise HttpError(
                     409,
                     'device_cannot_vibrate',
