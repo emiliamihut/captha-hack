@@ -15,8 +15,8 @@ from browser_use import ActionResult, Agent, Browser, ChatAnthropic, Tools
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MODEL = "claude-sonnet-5-5"
-START_LABEL = "Pornește proba"
-RESULT_PANEL = '#outcome:has(a[href="/"])'
+START_LABEL = "Start verification"
+RESULT_PANEL = '#outcome [data-verdict]'
 
 
 async def highlight(element: Locator, color: str) -> None:
@@ -106,7 +106,8 @@ async def run_demo(args: argparse.Namespace, api_key: str | None, model: str) ->
                     errors = [error for error in navigation.errors() if error]
                     raise RuntimeError(errors[-1] if errors else "Claude nu a deschis pagina Ecou.")
 
-                print(f"\nPreia browserul, apasă «{START_LABEL}» și desenează forma de două ori.", flush=True)
+                print(f"\nPreia browserul, apasă «{START_LABEL}», desenează fiecare figură de două ori "
+                      "și apasă «Submit drawings».", flush=True)
                 await page.locator(RESULT_PANEL).wait_for(state="visible", timeout=300_000)
 
                 reporter = Agent(

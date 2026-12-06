@@ -80,7 +80,7 @@ def load_config(**overrides) -> SimpleNamespace:
         data_dir=Path(os.environ.get('DATA_DIR') or ROOT / 'data'),
         # Aplicatia helper pentru Mac (helpers/trackpad/app). Serverul o da la descarcare daca exista.
         helper_app_file=ROOT / 'node_modules' / '.cache' / 'esti-uman' / 'app' / 'EstiUman-Helper-mac.zip',
-        # "production" opreste ajutoarele de demo (previzualizarea si reluarea probei Ecou).
+        # "production" opreste resetarea probei Ecou la reincarcarea demo-ului local.
         production='production' in (os.environ.get('APP_ENV'), os.environ.get('NODE_ENV')),
 
         session_ttl_ms=_positive('SESSION_TTL_MS', 30 * 60_000),

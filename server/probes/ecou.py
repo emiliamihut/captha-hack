@@ -16,9 +16,9 @@ from ..errors import HttpError
 from ..store import iso_now
 
 SHAPES = (
-    {'id': 'circle', 'prompt': 'Desenează un cerc dintr-o singură mișcare'},
-    {'id': 'heart', 'prompt': 'Desenează o inimă dintr-o singură mișcare'},
-    {'id': 'star', 'prompt': 'Desenează o stea în cinci colțuri dintr-o singură mișcare'},
+    {'id': 'circle', 'prompt': 'Draw a circle in one stroke'},
+    {'id': 'heart', 'prompt': 'Draw a heart in one stroke'},
+    {'id': 'star', 'prompt': 'Draw a five-pointed star in one stroke'},
 )
 # Doua figuri diferite, fiecare desenata de doua ori: patru desene pe sesiune.
 ROUNDS = 2
@@ -44,8 +44,8 @@ ENV_FLAGS = ('anyFine', 'anyCoarse', 'hover', 'coalesced', 'secure', 'webdriver'
 ENV_LABELS = ('pointer', 'motion')
 
 
-def _bad(message: str) -> HttpError:
-    return HttpError(400, 'bad_payload', message)
+def _bad() -> HttpError:
+    return HttpError(400, 'bad_payload', 'The drawings could not be submitted. Try again.')
 
 
 def _finite(value) -> bool:
@@ -150,7 +150,7 @@ def _read_context(payload: dict) -> dict:
 def _read_attempt(raw) -> dict:
     points = raw.get('points') if isinstance(raw, dict) else None
     if not isinstance(points, list) or len(points) < MIN_POINTS or len(points) > MAX_POINTS:
-        raise _bad(f'Fiecare încercare are între {MIN_POINTS} și {MAX_POINTS} de puncte.')
+        raise _bad()
     legacy = isinstance(points[0], list)
     last_time = 0
     first = None
@@ -162,10 +162,10 @@ def _read_attempt(raw) -> dict:
         else:
             coords = [point.get('x'), point.get('y'), point.get('t')] if isinstance(point, dict) else None
         if not isinstance(coords, list) or len(coords) != 3 or not all(_finite(item) for item in coords):
-            raise _bad('Punctele trebuie să aibă coordonate și timestamp în milisecunde.')
+            raise _bad()
         x, y, t = coords
         if abs(x) > 1e6 or abs(y) > 1e6 or t < last_time or t > 180000:
-            raise _bad('Coordonatele sau timestampurile sunt în afara intervalului acceptat.')
+            raise _bad()
         last_time = t
         if first is None:
             first = (x, y)
@@ -181,7 +181,7 @@ def _read_attempt(raw) -> dict:
             clean['type'] = point['type']
         clean_points.append(clean)
     if not moved:
-        raise _bad('Traseul trebuie să conțină mișcare.')
+        raise _bad()
 
     attempt = {'points': clean_points, 'pointerType': _label(raw.get('pointerType'), 'unknown'), 'trusted': raw.get('trusted') is True}
     if _finite(raw.get('reactionTime')) and raw['reactionTime'] >= 0:
@@ -197,28 +197,10 @@ def _start_point() -> list:
     return [(35 + secrets.randbelow(31)) / 100, (35 + secrets.randbelow(31)) / 100]
 
 
-def _measured(analysis):
-    """Ce a masurat motorul de analiza intr-o runda, pentru radiografia din demo."""
-    if analysis is None:
-        return None
-    metrics = analysis['metrics']
-    spatial = _dict(metrics.get('spatial'))
-    view = {'comparison': spatial.get('memory')}
-    extras = [
-        ('ideals', spatial.get('ideals')),
-        ('speedVariability', spatial.get('speed_variability')),
-        ('samplingGap', metrics.get('sampling_gap')),
-    ]
-    view.update(_defined(extras))
-    view['compatibility'] = analysis.get('score') if analysis.get('calibrated') else None
-    view.update(_defined([('alignedRmse', _dict(metrics.get('pair')).get('aligned_rmse'))]))
-    return view
-
-
 class EcouProbe:
     id = 'ecou'
     title = 'Ecou'
-    description = 'Desenezi două figuri, pe fiecare de două ori: întâi cum îți vine, apoi din memorie, cât mai fidel.'
+    description = 'Draw two shapes, each twice. Try to repeat each shape from memory.'
     needs_device = False
     max_attempts = 5
     ttl_ms = 3 * 60_000
@@ -243,7 +225,7 @@ class EcouProbe:
         payload = _dict(payload)
         sent = payload.get('attempts')
         if not isinstance(sent, list) or len(sent) != TOTAL:
-            raise _bad(f'Trimite {{ attempts }} cu {TOTAL} desene: {ROUNDS} figuri, fiecare de {ATTEMPTS} ori.')
+            raise _bad()
         attempts = [_read_attempt(raw) for raw in sent]
         challenge = ctx.secret['challenge']
         rounds = challenge['rounds']
@@ -294,25 +276,18 @@ class EcouProbe:
         )
         verdict = 'unclear' if doubted else judged['verdict']
 
-        await ctx.save({**record, 'replay': replay, 'verdict': verdict, 'score': judged['score'], 'checks': judged['checks'], 'analyses': list(analyses)})
+        await ctx.save({
+            **record,
+            **judged,
+            'replay': replay,
+            'rulesVerdict': judged['verdict'],
+            'verdict': verdict,
+            'analyses': analyses,
+        })
         # tinut minte abia dupa salvare: un raspuns retrimis dupa o eroare nu e o redare
         for attempt in attempts:
             memory.remember(attempt['points'])
-        note = 'Desenele au fost analizate.' if judged['respected'] else 'Desenele nu seamănă destul cu figurile cerute.'
-        return {
-            'preview': {
-                'verdict': verdict,
-                'checks': [
-                    {key: check[key] for key in ('id', 'label', 'state', 'attempt', 'round') if key in check}
-                    for check in judged['checks']
-                ],
-                # ce a masurat motorul de analiza, pe runde
-                'rounds': [_measured(analysis) for analysis in analyses],
-            },
-            # fara scor si fara verificari aici: raspunsul ajunge la oricine, iar ele i-ar
-            # spune unui imitator ce sa repare
-            'result': {'verdict': verdict, 'details': {'note': note}},
-        }
+        return {'result': {'verdict': verdict}}
 
 
 probe = EcouProbe()

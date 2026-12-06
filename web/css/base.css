@@ -255,6 +255,8 @@ html:has(.ecou-page) { overscroll-behavior: none; }
 /* Cursorul ramane ascuns si cand desenul iese din panza. */
 .ecou-drawing, .ecou-drawing * { cursor: none !important; }
 .ecou-board.drawing .start-dot { visibility: hidden; }
+.ecou-drawings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; }
+.ecou-drawings canvas { display: block; width: 100%; height: auto; background: #f5f9ff; border: 1px solid var(--line); border-radius: 8px; }
 .notice, .challenge-result { width: 100%; border: 1px solid #d6e2f2; border-radius: 8px; background: var(--surface); padding: 11px 13px; color: var(--navy); overflow-wrap: anywhere; }
 .notice.error { border-color: #e9c3c0; background: #fdf2f0; color: #812c29; }
 .notice.light-warning { border-left: 3px solid #937335; background: #fbf8ef; }
@@ -276,16 +278,6 @@ html:has(.ecou-page) { overscroll-behavior: none; }
 .choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; width: 100%; }
 .choice { display: grid; align-content: start; justify-items: start; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
 .qr-hint { flex: 1 1 150px; }
-.ecou-result { display: grid; gap: 10px; width: 100%; }
-.ecou-overlay { display: block; width: 100%; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
-.ecou-key { font-weight: 650; font-size: .85rem; }
-/* Radiografia Ecou: lista verificarilor. */
-.ecou-checks { display: grid; gap: 6px; width: 100%; margin: 0; padding: 0; list-style: none; }
-.ecou-checks li { display: grid; grid-template-columns: 5.2em 1fr auto; gap: 10px; align-items: baseline; }
-.ecou-marks { font-family: var(--mono); color: var(--muted); }
-.ecou-checks [data-state='human'] .ecou-marks { color: var(--ink-green); }
-.ecou-checks [data-state='bot'] .ecou-marks,
-.ecou-checks [data-state='wrong'] .ecou-marks { color: #812c29; }
 .field { min-height: 44px; max-width: 100%; padding: 7px 11px; border: 1px solid #b9c9de; border-radius: 7px; color: var(--navy); }
 .field.code { width: 6.5rem; font-family: var(--mono); text-transform: uppercase; }
 .status { color: var(--muted); font-weight: 650; overflow-wrap: anywhere; }

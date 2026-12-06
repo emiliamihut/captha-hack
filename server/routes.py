@@ -249,9 +249,8 @@ def create_routes(config, probes, sessions, devices, runner, tokens) -> list:
 
     async def submit_probe(request: web.Request) -> web.Response:
         body = await read_body(request)
-        show_preview = is_local_demo(request)
         payload = {} if body is None else body
-        return reply(await runner.submit(session_of(request), probe_of(request), payload, show_preview))
+        return reply(await runner.submit(session_of(request), probe_of(request), payload))
 
     # ── Pentru site-urile care folosesc verificarea ────────────────────────────
 

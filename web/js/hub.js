@@ -39,7 +39,7 @@ function probeCard(probe) {
   const done = probe.result !== null;
   let state = el('span', { class: 'badge', text: 'Not started' });
   if (probe.status === 'active') state = el('span', { class: 'badge', text: 'In progress' });
-  else if (done) state = verdictBadge(probe.result.verdict);
+  else if (done) state = verdictBadge(probe.result.verdict, '', probe.result.message);
 
   const action =
     probe.attemptsLeft > 0

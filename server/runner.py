@@ -11,6 +11,9 @@ from .shared import VERDICTS, combine_verdicts
 from .store import iso_now
 
 
+ECOU_MESSAGES = {'human': 'Likely human', 'bot': 'Likely automated', 'unclear': 'Inconclusive'}
+
+
 class ProbeState:
     def __init__(self):
         self.attempts = 0
@@ -71,6 +74,9 @@ class Runner:
     def _check_result(probe, result) -> dict:
         if not isinstance(result, dict) or result.get('verdict') not in VERDICTS:
             raise RuntimeError(f'Proba „{probe.id}” a întors un verdict necunoscut.')
+        if probe.id == 'ecou':
+            verdict = result['verdict']
+            return {'verdict': verdict, 'message': ECOU_MESSAGES[verdict]}
         score = result.get('score')
         number = isinstance(score, (int, float)) and not isinstance(score, bool)
         if score is not None and not (number and 0 <= score <= 1):
@@ -127,7 +133,7 @@ class Runner:
             'attemptsLeft': probe.max_attempts - state.attempts,
         }
 
-    async def submit(self, session, probe, payload, show_preview: bool = False) -> dict:
+    async def submit(self, session, probe, payload) -> dict:
         state = self._state_of(session, probe)
         run = state.run
         now = self._config.now
@@ -152,26 +158,25 @@ class Runner:
             return {'done': False, 'challenge': outcome['next'], 'deadline': run.deadline, 'attemptsLeft': attempts_left}
 
         result = self._check_result(probe, outcome.get('result') if isinstance(outcome, dict) else None)
-        result['at'] = now()
+        finished_at = now()
+        if probe.id != 'ecou':
+            result['at'] = finished_at
         state.run = None  # secretul dispare odata cu proba: un raspuns, o singura data
         state.result = result
         if getattr(probe, 'needs_device', False) and result['verdict'] == 'human':
             self._devices.run_passed(session)
         try:
             self._store.log_result({
-                'at': iso_now(result['at']),
+                'at': iso_now(finished_at),
                 'probe': probe.id,
                 'attempt': state.attempts,
                 'verdict': result['verdict'],
-                'score': result['score'],
+                'score': result.get('score'),
             })
         except Exception as error:
             self._config.log(error)
         self._devices.notify_page(session.id)
-        response = {'done': True, 'result': result, 'attemptsLeft': attempts_left}
-        if show_preview and outcome.get('preview'):
-            response['preview'] = outcome['preview']
-        return response
+        return {'done': True, 'result': result, 'attemptsLeft': attempts_left}
 
     def describe(self, session) -> dict:
         """Sesiunea asa cum o vede pagina. Secretele probelor nu apar aici."""
