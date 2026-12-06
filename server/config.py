@@ -98,8 +98,8 @@ def load_config(**overrides) -> SimpleNamespace:
         sessions_per_minute=_positive('SESSIONS_PER_MINUTE', 300),  # pe adresa IP
         max_sessions=5000,
         max_pair_tries=10,  # coduri de dispozitiv incercate intr-o sesiune
-        # Dupa un verdict "bot", adresa lui nu mai primeste sesiuni atata timp. 0 = fara blocare.
-        bot_ban_ms=_minutes('BOT_BAN_MINUTES', 30),
+        # Dupa un verdict "bot", adresa lui nu mai primeste sesiuni atata timp (implicit 30 s). 0 = fara blocare.
+        bot_ban_ms=_minutes('BOT_BAN_MINUTES', 0.5),
         pairs_per_minute=30,  # coduri de dispozitiv incercate de pe o adresa IP
 
         # Site-urile care folosesc verificarea.
