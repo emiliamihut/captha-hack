@@ -1,7 +1,25 @@
-node_modules/
-data/
-.env
-.DS_Store
+# Python
 .venv/
+venv/
 __pycache__/
+*.py[cod]
 .pytest_cache/
+
+# Node
+node_modules/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Generated test reports
+data/
+playwright-report/
+test-results/
+coverage/
+
+# Personal Claude testing
+browser_demo/claude_draw_agent.py
+scripts/ecou_report.py
+scripts/run-claude-ecou.sh
