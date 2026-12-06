@@ -21,7 +21,7 @@ export async function openProbe(id) {
   if (!probe) throw new Error(`Proba „${id}” nu există pe server.`);
 
   const { title, description } = probePresentation(probe);
-  document.title = `${title} · imperfect.`;
+  document.title = `${title} · act.`;
   document.querySelector('#probe-title').textContent = title;
   document.querySelector('#probe-description').textContent = description;
   const outcome = document.querySelector('#outcome');
