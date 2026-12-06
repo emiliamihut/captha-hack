@@ -117,8 +117,40 @@ async def test_ecou_pornire_trimitere_salvare(boot):
     assert again.status == 409
     assert again.body['error'] == 'no_active_run'
 
+    # Un verdict "bot" inchide sesiunea: proba nu mai porneste.
     retry = await app.api('POST', f'/sessions/{sid}/probes/ecou/start')
-    assert retry.status == 200 and retry.body['attemptsLeft'] == 1
+    assert retry.status == 403 and retry.body['error'] == 'access_denied'
+
+
+async def test_dupa_bot_acces_refuzat(boot):
+    """dupa un verdict „bot”, adresa nu mai primeste sesiuni pana trece blocarea"""
+    clock = Clock()
+    app = await boot(now=clock, bot_ban_ms=10 * 60_000)
+    sid = (await app.session())['id']
+    other = (await app.session())['id']  # ceruta inainte de verdict: ramane buna
+    await app.api('POST', f'/sessions/{sid}/probes/ecou/start')
+    sent = await app.api('POST', f'/sessions/{sid}/probes/ecou/submit', {'attempts': computed()})
+    assert sent.body['result']['verdict'] == 'bot'
+
+    refused = await app.api('POST', '/sessions')
+    assert refused.status == 403 and refused.body['error'] == 'access_denied'
+    assert (await app.api('GET', f'/sessions/{other}')).status == 200
+    # alta adresa, venita prin tunel, nu e atinsa
+    elsewhere = await app.api('POST', '/sessions', headers={'CF-Connecting-IP': '203.0.113.9'})
+    assert elsewhere.status == 201
+
+    clock.time += 10 * 60_000
+    assert (await app.api('POST', '/sessions')).status == 201
+
+
+async def test_fara_blocare_dupa_bot(boot):
+    """BOT_BAN_MINUTES=0: sesiunea se inchide, dar adresa primeste alta"""
+    app = await boot(bot_ban_ms=0)
+    sid = (await app.session())['id']
+    await app.api('POST', f'/sessions/{sid}/probes/ecou/start')
+    await app.api('POST', f'/sessions/{sid}/probes/ecou/submit', {'attempts': computed()})
+    assert (await app.api('POST', f'/sessions/{sid}/probes/ecou/start')).status == 403
+    assert (await app.api('POST', '/sessions')).status == 201
 
 
 async def test_ecou_refresh_pastreaza_limita_de_porniri(boot):
@@ -396,7 +428,7 @@ async def test_ecou_raspuns_prea_rapid(boot):
 
 async def test_ecou_eticheta_de_colectare(boot, monkeypatch):
     """ecou: eticheta de colectare e primită doar când serverul strânge date"""
-    app = await boot()
+    app = await boot(bot_ban_ms=0)
 
     async def labelled():
         sid = (await app.session())['id']
@@ -670,7 +702,7 @@ async def test_tokenul(boot):
 
 async def test_tokenul_fara_adresa_de_intoarcere(boot):
     """tokenul fără adresă de întoarcere nu trimite nicăieri; adresa goală primește „/”"""
-    app = await boot(return_origins=['http://site.test'])
+    app = await boot(return_origins=['http://site.test'], bot_ban_ms=0)
     for body, redirect in (({}, None), ({'returnUrl': 'http://site.test'}, 'http://site.test/?token={token}')):
         sid = (await app.session())['id']
         await app.api('POST', f'/sessions/{sid}/probes/ecou/start')

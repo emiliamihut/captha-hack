@@ -13,6 +13,7 @@ class Session:
         self.id = secrets.token_urlsafe(16)
         self.expires_at = expires_at
         self.device_id = None
+        self.client = None  # adresa de la care a fost ceruta sesiunea
         self.pair_tries = 0
         self.token_issued = False
         self.probes = {}  # id-ul probei -> starea ei (runner.ProbeState)

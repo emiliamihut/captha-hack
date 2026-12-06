@@ -4,17 +4,11 @@ import { armOwnDevice, ownDeviceLinked, replayOwnDevice } from '/js/own-device.j
 import { openProbe } from '/js/probe.js';
 import { el } from '/js/ui.js';
 
-// Pagina probei haptice, cifra cu cifra:
-//   - cifra simtita se apasa pe tastele 1-5 (sau de la tastatura)
-//   - bara de timp se goleste la fel pentru orice cifra; nimic nu merge in ritmul vibratiilor
-//   - verdictul apare doar la final, fara confirmare dupa fiecare cifra
+// Pagina probei haptice.
 
 const probe = await openProbe('haptic');
-let step = null; // pasul curent: { keys, busy, timer }
+let step = null;
 
-// Dispozitivul se leaga direct de aici, singur: trackpadul acestui laptop, prin helperul lui,
-// sau telefonul Android pe care e deschisa pagina.
-// Panoul arata ce e legat si sta ascuns cat timp se raspunde la cifre.
 const panel = document.querySelector('#device-panel');
 
 function syncPanel() {
@@ -24,7 +18,7 @@ function syncPanel() {
 if (probe.canStart()) {
   const showDevice = devicePanel(panel, { address: await deviceAddress(), onSession: (session) => showDevice(session), need: 'haptics' });
   showDevice(await loadSession());
-  await watchPairLink(showDevice); // linkul helperului de trackpad: /haptic/#code=…
+  await watchPairLink(showDevice);
   onSessionChange(async () => {
     try {
       showDevice(await loadSession());
@@ -34,7 +28,6 @@ if (probe.canStart()) {
   });
 }
 
-// unde se simt vibratiile
 let hold = 'Ține un deget pe trackpad.';
 if (ON_PHONE) hold = 'Ține telefonul în mână.';
 else if (OTHER_DEVICE) hold = 'Ține telefonul în mână sau un deget pe trackpad.';
@@ -57,7 +50,6 @@ function showStart(label = 'Pornește proba') {
 
 async function begin() {
   try {
-    // atingerea de acum ii da telefonului voie sa vibreze
     if (ownDeviceLinked()) await armOwnDevice();
     const { challenge } = await probe.start();
     showStep(challenge);
@@ -71,14 +63,9 @@ function showStep({ step: number, length, maxDigit, windowMs }) {
   const keys = Array.from({ length: maxDigit }, (_, index) =>
     el('button', { class: 'btn key', type: 'button', text: String(index + 1), onclick: () => answer(index + 1) }),
   );
-  probe.stage.replaceChildren(
-    el('p', { class: 'muted small', text: `Cifra ${number} din ${length}` }),
-    el('p', { class: 'prompt', text: 'Câte vibrații ai simțit?' }),
-    el('div', { class: 'keys' }, keys),
-    el('div', { class: 'timebar', 'aria-hidden': 'true' }, el('span', { style: `animation-duration: ${windowMs}ms` })),
-    // pe telefon, cifra se poate simti inca o data
-    ownDeviceLinked()
-      ? el('button', {
+  const replay = ownDeviceLinked()
+    ? [
+        el('button', {
           class: 'btn',
           type: 'button',
           text: 'Simte din nou',
@@ -86,8 +73,15 @@ function showStep({ step: number, length, maxDigit, windowMs }) {
             replayOwnDevice();
             event.currentTarget.disabled = true;
           },
-        })
-      : null,
+        }),
+      ]
+    : [];
+  probe.stage.replaceChildren(
+    el('p', { class: 'muted small', text: `Cifra ${number} din ${length}` }),
+    el('p', { class: 'prompt', text: 'Câte vibrații ai simțit?' }),
+    el('div', { class: 'keys' }, keys),
+    el('div', { class: 'timebar', 'aria-hidden': 'true' }, el('span', { style: `animation-duration: ${windowMs}ms` })),
+    ...replay,
   );
   step = { keys, busy: false, timer: setTimeout(timeUp, windowMs) };
   syncPanel();
@@ -124,16 +118,14 @@ async function answer(digit) {
   } catch (error) {
     probe.showError(error);
     if (step === current && (error.status === 0 || error.status === 400)) {
-      // raspunsul nu a ajuns sau nu a fost primit: aceeasi cifra din nou
       current.busy = false;
       for (const key of current.keys) key.disabled = false;
     } else {
-      showStart('Încearcă din nou'); // proba a expirat sau a fost repornita
+      showStart('Încearcă din nou');
     }
   }
 }
 
-// Tastele 1-5 de la tastatura merg ca butoanele.
 document.addEventListener('keydown', (event) => {
   if (!step || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
   const digit = Number(event.key);

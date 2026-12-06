@@ -225,7 +225,7 @@ async def test_raspuns_gresit_ca_forma(boot):
 
 
 async def test_trei_rezultate_neconcludente(boot):
-    """haptic: trei verdicte neconcludente, separat de o proba abandonata"""
+    """haptic: trei greseli, separat de o proba abandonata; a treia inseamna „bot”"""
     s = await Setup.make(boot)
     abandoned = await s.start()
     assert abandoned.body['attemptsLeft'] == 2
@@ -241,12 +241,14 @@ async def test_trei_rezultate_neconcludente(boot):
         s.clock.time += WINDOW_MS + 1
         reply = await s.submit({'digit': 1})
         assert reply.body['result']['details']['reason'] == 'timeout'
+        assert reply.body['result']['verdict'] == ('unclear' if remaining else 'bot')
         assert reply.body['attemptsLeft'] == 2
         assert reply.body['inconclusiveAttemptsLeft'] == remaining
         assert (await s.device.messages.next())['type'] == 'end'
     refused = await s.start()
-    assert refused.status == 429
-    assert refused.body['error'] == 'no_inconclusive_attempts_left'
+    assert refused.status == 403
+    assert refused.body['error'] == 'access_denied'
+    assert (await s.view())['verdict'] == 'bot'
     assert s.device.messages.count() == 0
 
 

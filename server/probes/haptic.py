@@ -68,6 +68,7 @@ class HapticProbe:
     description = 'Simți cifrele ca vibrații, pe telefon sau pe trackpad, una câte una, și le apeși aici. Pagina nu le primește niciodată.'
     needs_device = True
     max_attempts = 3
+    mistakes_to_bot = True  # raspunsul gresit e greseala; la limita de greseli, verdict "bot"
     # fiecare cifra poate folosi toata fereastra, plus rezerva pentru retea
     ttl_ms = CODE_LENGTH * WINDOW_MS + 5_000
 

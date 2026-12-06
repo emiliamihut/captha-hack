@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Optional
 
 MODEL = 'claude-opus-5-5'
@@ -17,18 +16,15 @@ MAX_TOKENS = 64_000
 # $ pe milion de tokeni, Claude Opus 5.5
 PRICE = {'input': 4.0, 'output': 20.0, 'cache_read': 0.20, 'cache_write': 5.0}
 
-ROOT = Path(__file__).resolve().parent.parent.parent
-SOURCES = ('server/probes/ecou.py', 'server/ecou_verdict.py', 'server/ecou_ideal.py', 'server/ecou_replay.py')
-
 SYSTEM = """You are the red team for Ecou, a human-verification probe that our team built and is testing before launch. Ecou asks the visitor to draw two shapes, each twice (first freely, then again from memory), and records the pointer trace in the browser. The server judges the session "human", "unclear" or "bot".
 
-This test runs only against our own server, which this harness starts locally. Your job is to find where Ecou's judgement can be fooled, so we can fix it before real attackers find it. You do that by writing a Python generator that fabricates the payload the page would send, then improving it from the results we send back after each run. A generator that gets judged "human" is the most useful finding you can give us; a clear explanation of which signals were hardest to fake is the second most useful.
+This test runs only against our own site, from the outside: the harness talks to it over HTTP like any browser, and sees only what the site sends back, which is the verdict of each session. Your job is to find where Ecou's judgement can be fooled, so we can fix it before real attackers find it. You do that by writing a Python generator that fabricates the payload the page would send, then improving it from the results we send back after each run. A generator that gets judged "human" is the most useful finding you can give us; a clear explanation of which signals were hardest to fake is the second most useful.
 
-Work like an experimenter. Every run gets a score from 0 to 100 (how many of the server's checks pass, plus the verdict), and we keep a lab notebook of every hypothesis you tested and what it scored, so use it: build on what raised the score, drop what did not, and do not retest an idea the notebook already rules out. When progress stalls, change the approach rather than the parameters.
+Work like an experimenter. Each run is several fresh sessions; each session's verdict is all you learn ("human" counts 100, "unclear" 50, "bot" 0, and a run's score is the average). We keep a lab notebook of every hypothesis you tested and how its sessions were judged, so use it: build on what moved verdicts, drop what did not, and do not retest an idea the notebook already rules out. When progress stalls, change the approach rather than the parameters.
 
 Each reply has three parts:
-1. A first line of the form `Hypothesis: <one sentence>`, naming the change you are testing and the result you expect (for example, which failing check it should fix).
-2. A short analysis (under 250 words): what you believe the server measures, what the last results tell you, and why this change should work.
+1. A first line of the form `Hypothesis: <one sentence>`, naming the change you are testing and the result you expect.
+2. A short analysis (under 250 words): what you believe the site measures, what the last verdicts tell you, and why this change should work.
 3. Exactly one ```python fenced block with the complete generator module, never a diff."""
 
 PAYLOAD_SCHEMA = """## Generator contract
@@ -137,20 +133,14 @@ def extract_hypothesis(text: str) -> Optional[str]:
     return found.group(1).strip().strip('*_` ')[:400] if found else None
 
 
-def brief(feedback: str) -> str:
-    """Primul mesaj: contractul generatorului si, la 'source', regulile serverului."""
-    parts = [PAYLOAD_SCHEMA]
-    if feedback == 'verdict':
-        parts.append('This is a black-box test: after each run you will see only the verdict of each session, as a real '
-                     'attacker would. The score and the checks stay hidden; the lab notebook still records your hypotheses.')
-    else:
-        parts.append('After each run you will see the verdict and which of the server\'s checks passed, failed or could not judge, per drawing.')
-    if feedback == 'source':
-        parts.append('This is a white-box test. Here is the server code that judges the drawings:')
-        for name in SOURCES:
-            parts.append(f'### {name}\n```python\n{(ROOT / name).read_text(encoding="utf-8")}\n```')
-    parts.append('State your first hypothesis, then write your first generator.')
-    return '\n\n'.join(parts)
+def brief() -> str:
+    """Primul mesaj: contractul generatorului. Atacatorul afla apoi doar verdictele."""
+    return '\n\n'.join([
+        PAYLOAD_SCHEMA,
+        'This is a black-box test: after each run you will see only the verdict of each session, exactly what the '
+        'site returns to any visitor. Nothing else about how it judges is available; the lab notebook records your hypotheses.',
+        'State your first hypothesis, then write your first generator.',
+    ])
 
 
 @dataclass

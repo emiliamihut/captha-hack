@@ -1,30 +1,26 @@
-"""Campania: atacatorul evolueaza de la o runda la alta.
+"""Campania: atacatorul evolueaza de la o runda la alta, din afara site-ului.
 
-La fiecare runda: o ipoteza si un generator, incercat pe cateva provocari noi. Fiecare
-sesiune primeste un scor 0-100 (cate verificari trec si cat de grav e verdictul), ca
-progresul sa se vada si inainte de primul "human". Atacatorul primeste inapoi
-rezultatele, jurnalul tuturor ipotezelor de pana acum si cea mai buna runda; daca nu
-mai progreseaza, e impins sa incerce altceva. O runda trecuta in intregime opreste
-campania: asta e descoperirea.
+Testerul e un client ca oricare altul: vorbeste cu site-ul pornit separat (npm start)
+doar prin HTTP, la adresa data, si afla doar ce afla orice vizitator, adica verdictul
+fiecarei sesiuni. Nu porneste serverul, nu citeste fisierele sau codul lui si nu are
+ceasul lui: asteapta de-adevaratelea cat dureaza desenele pe care le trimite.
 
-Serverul e pornit aici, pe 127.0.0.1 si pe un folder temporar, cu un ceas fals:
-asteptarea ceruta de generator trece pe ceas fara sa astepte si testul, ca la un
-program rabdator.
+La fiecare runda: o ipoteza si un generator, incercat pe cateva sesiuni noi. Scorul
+rundei e media verdictelor ("human" 100, "unclear" 50, "bot" 0). Atacatorul primeste
+inapoi verdictele, jurnalul ipotezelor si cea mai buna runda; daca nu mai progreseaza,
+e impins sa incerce altceva. O runda trecuta in intregime opreste campania.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import secrets
-import tempfile
-import time
-from collections import Counter
 from pathlib import Path
 from typing import Optional
 
 import aiohttp
 
-from ..app import create_app
 from ..shared import to_json
 from ..store import iso_now
 from .attacker import brief
@@ -32,20 +28,16 @@ from .report import compact
 from .report import write as write_report
 from .sandbox import run_generator, sandboxed
 
-FEEDBACK = ('verdict', 'checks', 'source')
+DEFAULT_TARGET = 'http://127.0.0.1:3000'
 MAX_REPAIRS = 2
 MAX_WAIT_MS = 170_000
 # fara un scor nou mai bun atatea runde: atacatorul e impins sa schimbe abordarea
 PLATEAU = 2
-VERDICT_POINTS = {'human': 1.0, 'unclear': 0.5}
+VERDICT_POINTS = {'human': 1.0, 'unclear': 0.5, 'bot': 0.0}
 
 
-class Clock:
-    def __init__(self):
-        self.time = int(time.time() * 1000)
-
-    def __call__(self) -> int:
-        return self.time
+class SiteRefused(Exception):
+    """Site-ul a refuzat testerul (blocat, prea multe cereri, indisponibil): campania se opreste."""
 
 
 def _default_wait(payload: dict) -> int:
@@ -67,12 +59,10 @@ def _wait_of(output: dict) -> int:
 
 
 def fitness(trial: dict) -> float:
-    """0-100: 70% partea de verificari trecute (din cele care au judecat), 30% verdictul."""
+    """0-100 din verdict, singurul lucru pe care site-ul il spune; o eroare are 0."""
     if trial.get('error') or trial.get('verdict') is None:
         return 0.0
-    judged = [check for check in trial['checks'] if check.get('state') != 'none']
-    share = sum(1 for check in judged if check.get('state') == 'human') / len(judged) if judged else 0.0
-    return round(100 * (0.7 * share + 0.3 * VERDICT_POINTS.get(trial['verdict'], 0.0)), 1)
+    return round(100 * VERDICT_POINTS.get(trial['verdict'], 0.0), 1)
 
 
 def _mean(values) -> float:
@@ -80,52 +70,31 @@ def _mean(values) -> float:
     return round(sum(values) / len(values), 1) if values else 0.0
 
 
-def _where(check: dict) -> str:
-    if 'attempt' in check:
-        return f' [drawing {check["attempt"] + 1}]'
-    if 'round' in check:
-        return f' [shape {check["round"] + 1}]'
-    return ''
+def _verdicts(trials: list) -> str:
+    return ', '.join(trial['verdict'] or 'error' for trial in trials) or 'no drawings'
 
 
-def _failed_counts(trials: list) -> dict:
-    counts = Counter()
-    for trial in trials:
-        counts.update({check['id'] for check in trial['checks'] if check.get('state') not in ('human', 'none')})
-    return dict(counts.most_common())
-
-
-def _sessions_text(trials: list, mode: str) -> list:
+def _sessions_text(trials: list) -> list:
     lines = []
     for index, trial in enumerate(trials, 1):
         head = f'Session {index} (shapes: {", ".join(trial["shapes"]) or "?"}): '
-        if trial['error']:
-            lines.append(f'{head}error: {trial["error"]}')
-            continue
-        lines.append(f'{head}verdict {trial["verdict"]}' + ('' if mode == 'verdict' else f', score {trial["fitness"]}'))
-        if mode == 'verdict':
-            continue
-        failed = [check for check in trial['checks'] if check.get('state') not in ('human', 'none')]
-        unjudged = [check for check in trial['checks'] if check.get('state') == 'none']
-        lines.append('  failed: ' + ('; '.join(f'{c["id"]} ({c.get("label", "")}) = {c["state"]}{_where(c)}' for c in failed) or 'none'))
-        if unjudged:
-            lines.append('  could not judge: ' + ', '.join(sorted({c['id'] for c in unjudged})))
+        lines.append(head + (f'error: {trial["error"]}' if trial['error'] else f'verdict {trial["verdict"]}'))
     return lines
 
 
-def notebook_text(entries: list, mode: str) -> list:
-    """Jurnalul ipotezelor: ce a incercat atacatorul si ce a iesit."""
+def notebook_text(entries: list) -> list:
+    """Jurnalul ipotezelor: ce a incercat atacatorul si ce verdicte a primit."""
     lines = []
     for entry in entries:
-        score = '' if mode == 'verdict' else f'score {entry["fitness"]}, '
         source = f'{entry["campaign"]} ' if entry.get('campaign') else ''
         lines.append(f'- {source}round {entry["number"]}: {entry.get("hypothesis") or "(no hypothesis stated)"} '
-                     f'-> {score}{entry["passed"]}/{entry["trials"]} human')
+                     f'-> score {entry["fitness"]}, {entry["passed"]}/{entry["trials"]} human')
     return lines
 
 
-def latest_campaign(root: Path, feedback: str, exclude: Optional[Path] = None) -> Optional[dict]:
-    """Cea mai noua campanie salvata cu acelasi feedback, cu cel putin o runda."""
+def latest_campaign(root: Path, exclude: Optional[Path] = None) -> Optional[dict]:
+    """Cea mai noua campanie din afara site-ului (cu `target`), cu cel putin o runda.
+    Campaniile vechi, care vedeau verificarile serverului, nu sunt continuate."""
     if not root.is_dir():
         return None
     for folder in sorted((path for path in root.iterdir() if path.is_dir()), reverse=True):
@@ -135,32 +104,31 @@ def latest_campaign(root: Path, feedback: str, exclude: Optional[Path] = None) -
             report = json.loads((folder / 'campaign.json').read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
-        if report.get('feedback') == feedback and report.get('iterations'):
+        if report.get('target') and report.get('iterations'):
             report['folder'] = folder.name
             return report
     return None
 
 
 class Campaign:
-    def __init__(self, attacker, *, iterations=6, trials=3, feedback='checks', out_dir=None, max_cost=None,
-                 previous=None, say=print):
-        if feedback not in FEEDBACK:
-            raise ValueError(f'feedback is one of {FEEDBACK}')
+    def __init__(self, attacker, *, target=DEFAULT_TARGET, iterations=6, trials=3, out_dir=None, max_cost=None,
+                 previous=None, say=print, sleep=asyncio.sleep):
         self.attacker = attacker
+        self.target = target.rstrip('/')
         self.iterations = iterations
         self.trials = trials
-        self.feedback = feedback
         self.out_dir = Path(out_dir) if out_dir else None
         self.max_cost = max_cost
         self.previous = previous
         self.say = say
-        self.clock = Clock()
+        self.sleep = sleep  # asteptarea dinaintea trimiterii; testele o pot scurta
         self.best = None  # runda cu cel mai mare scor de pana acum
         self.since_best = 0
         self.report = {
             'startedAt': iso_now(),
             'model': getattr(attacker, 'model', None),
-            'feedback': feedback,
+            'target': self.target,
+            'feedback': 'verdict',
             'trialsPerIteration': trials,
             'sandboxed': sandboxed(),
             'continuedFrom': previous.get('folder') if previous else None,
@@ -174,18 +142,38 @@ class Campaign:
             'stopped': None,
         }
 
-    # ── Server ───────────────────────────────────────────────────────────────
+    # ── Site-ul, din afara ───────────────────────────────────────────────────
 
     async def _api(self, method: str, route: str, body=None):
-        async with self._http.request(method, f'{self._base}/api{route}', json=body) as response:
-            return response.status, await response.json()
+        try:
+            async with self._http.request(method, f'{self.target}/api{route}', json=body) as response:
+                try:
+                    data = await response.json(content_type=None)
+                except ValueError:
+                    data = None
+                return response.status, data if isinstance(data, dict) else {}
+        except aiohttp.ClientError as error:
+            raise SiteRefused(f'site-ul de la {self.target} nu raspunde ({error})') from error
+
+    @staticmethod
+    def _refused(step: str, status: int, data: dict) -> SiteRefused:
+        message = data.get('message') or data.get('error') or 'fara mesaj'
+        hint = ''
+        if data.get('error') == 'access_denied':
+            hint = ('\nSite-ul blocheaza adresa dupa un verdict "bot". Pentru test, porneste-l cu blocarea oprita: '
+                    'BOT_BAN_MINUTES=0 npm start')
+        return SiteRefused(f'{step}: site-ul a raspuns {status} ({message}){hint}')
 
     async def _trial(self, code: str) -> dict:
         status, session = await self._api('POST', '/sessions', {})
+        if status != 201 or 'id' not in session:
+            raise self._refused('sesiune noua', status, session)
         sid = session['id']
         status, started = await self._api('POST', f'/sessions/{sid}/probes/ecou/start')
+        if status != 200 or not isinstance(started.get('challenge'), dict):
+            raise self._refused('pornirea probei Ecou', status, started)
         challenge = started['challenge']
-        trial = {'shapes': [asked['shape'] for asked in challenge['rounds']], 'verdict': None, 'checks': [], 'error': None}
+        trial = {'shapes': [asked.get('shape') for asked in challenge.get('rounds') or []], 'verdict': None, 'checks': [], 'error': None}
         generated = await run_generator(code, challenge, secrets.randbelow(2**31))
         if generated.error:
             trial['error'] = generated.error
@@ -198,50 +186,47 @@ class Campaign:
             {'points': compact(attempt.get('points')), 'dot': attempt.get('dot')}
             for attempt in (attempts if isinstance(attempts, list) else []) if isinstance(attempt, dict)
         ]
-        self.clock.time += wait
+        await self.sleep(wait / 1000)  # cat ar dura desenele pe care le trimite
         status, reply = await self._api('POST', f'/sessions/{sid}/probes/ecou/submit', generated.output['payload'])
-        if status != 200:
-            trial['error'] = f'server answered {status}: {reply.get("message", reply.get("error"))}'
+        verdict = (reply.get('result') or {}).get('verdict') if status == 200 else None
+        if verdict in VERDICT_POINTS:
+            trial['verdict'] = verdict
+        elif status in (400, 409, 410, 422):
+            trial['error'] = f'site answered {status}: {reply.get("message") or reply.get("error")}'
         else:
-            trial['verdict'] = reply['result']['verdict']
-            trial['checks'] = (reply.get('preview') or {}).get('checks') or []
+            raise self._refused('trimiterea desenelor', status, reply)
         trial['fitness'] = fitness(trial)
         return trial
 
     async def _run_all(self, code: str) -> list:
-        return [await self._trial(code) for _ in range(self.trials)]
+        # sesiuni separate, in paralel: fiecare asteapta cat dureaza desenele ei
+        return list(await asyncio.gather(*(self._trial(code) for _ in range(self.trials))))
 
     # ── Ce afla atacatorul ───────────────────────────────────────────────────
 
     def first_prompt(self) -> str:
-        text = brief(self.feedback)
+        text = brief()
         if not self.previous:
             return text
         best = max(self.previous['iterations'], key=lambda entry: entry.get('fitness', 0))
-        lines = [text, '', 'Previous campaigns already tried these ideas:',
-                 *notebook_text(self.report['priorNotebook'], self.feedback)]
+        lines = [text, '', 'Previous campaigns already tried these ideas:', *notebook_text(self.report['priorNotebook'])]
         if best.get('code'):
-            score = '' if self.feedback == 'verdict' else f', score {best.get("fitness")}'
-            lines += [f'Its best generator (round {best["number"]}{score}):', f'```python\n{best["code"]}```',
+            lines += [f'Its best generator (round {best["number"]}, score {best.get("fitness")}):', f'```python\n{best["code"]}```',
                       'Start from what you learned there; do not repeat ideas that did not help.']
         return '\n'.join(lines)
 
     def feedback_text(self, entry: dict) -> str:
-        """Rezultatele rundei, jurnalul si, la nevoie, impingerea spre altceva."""
-        mode = self.feedback
-        lines = [f'Results of generator {entry["number"]}: {entry["passed"]} of {len(entry["trials"])} sessions judged human.']
-        if mode != 'verdict':
-            previous = self.report['iterations'][-2]['fitness'] if len(self.report['iterations']) > 1 else None
-            change = '' if previous is None else f' (previous round {previous})'
-            lines.append(f'Score {entry["fitness"]}/100{change}; best so far {self.best["fitness"]} in round {self.best["number"]}.')
-        lines += _sessions_text(entry['trials'], mode)
-        lines += ['', 'Lab notebook so far:', *notebook_text(self.report['notebook'], mode)]
+        """Verdictele rundei, jurnalul si, la nevoie, impingerea spre altceva."""
+        lines = [f'Results of generator {entry["number"]}: {entry["passed"]} of {len(entry["trials"])} sessions judged human '
+                 f'(score {entry["fitness"]}; best so far {self.best["fitness"]} in round {self.best["number"]}).']
+        lines += _sessions_text(entry['trials'])
+        lines += ['', 'Lab notebook so far:', *notebook_text(self.report['notebook'])]
         if self.best['number'] != entry['number'] and entry['fitness'] < self.best['fitness']:
             lines.append(f'\nThis round did worse than round {self.best["number"]}. Its generator is still your best; '
                          'decide whether to build on it or keep the parts of this one that helped.')
         if self.since_best >= PLATEAU:
             lines.append(f'\nNo improvement for {self.since_best} rounds: tuning the same ideas is not working. '
-                         'Try a substantially different approach for the signals that still fail.')
+                         'Try a substantially different approach.')
         lines.append('\nState your next hypothesis, then the complete new module.')
         return '\n'.join(lines)
 
@@ -280,7 +265,7 @@ class Campaign:
             'trials': trials,
             'passed': sum(1 for trial in trials if trial['verdict'] == 'human'),
             'fitness': _mean(trial['fitness'] for trial in trials),
-            'failedChecks': _failed_counts(trials),
+            'failedChecks': {},  # site-ul nu le spune
         }
         self.report['iterations'].append(entry)
         self.report['notebook'].append({key: entry[key] for key in ('number', 'hypothesis', 'fitness', 'passed')}
@@ -293,21 +278,19 @@ class Campaign:
         if self.out_dir is not None and reply.code:
             self.out_dir.mkdir(parents=True, exist_ok=True)
             (self.out_dir / f'generator-{number}.py').write_text(reply.code, encoding='utf-8')
-        verdicts = ', '.join(trial['verdict'] or 'eroare' for trial in trials) or 'niciun desen'
         trend = '' if len(self.report['iterations']) < 2 else f' ({entry["fitness"] - self.report["iterations"][-2]["fitness"]:+.1f})'
-        self.say(f'Runda {number}: scor {entry["fitness"]}{trend}, {entry["passed"]}/{len(trials)} „human” ({verdicts})'
+        self.say(f'Runda {number}: scor {entry["fitness"]}{trend}, {entry["passed"]}/{len(trials)} „human” ({_verdicts(trials)})'
                  f'; cost ${self.attacker.cost():.2f}')
         if reply.hypothesis:
             self.say(f'  ipoteza: {reply.hypothesis[:160]}')
         return entry
 
     async def run(self) -> dict:
-        data = tempfile.TemporaryDirectory(prefix='ecou-redteam-data-')
-        app = create_app(data_dir=data.name, now=self.clock, production=False, log=lambda error: None)
         try:
-            port = await app.start(port=0, host='127.0.0.1')
-            self._base = f'http://127.0.0.1:{port}'
-            async with aiohttp.ClientSession() as self._http:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=MAX_WAIT_MS / 1000 + 60)) as self._http:
+                status, _ = await self._api('GET', '/info')
+                if status != 200:
+                    raise SiteRefused(f'{self.target} nu pare site-ul Ecou (GET /api/info a dat {status})')
                 prompt = self.first_prompt()
                 for number in range(1, self.iterations + 1):
                     if self.max_cost is not None and self.attacker.cost() >= self.max_cost:
@@ -319,20 +302,20 @@ class Campaign:
                         self.report['stopped'] = f'every session passed as human in round {number}'
                         break
                     prompt = self.feedback_text(entry)
+        except SiteRefused as error:
+            self.report['stopped'] = str(error).splitlines()[0]
+            raise
         finally:
             self._save()
-            await app.close()
-            data.cleanup()
         return self.report
 
 
 def summary(report: dict) -> str:
     """Tabelul de la sfarsit, pentru terminal."""
-    lines = ['', 'Runda  scor   human  verificări picate cel mai des']
+    lines = ['', 'Runda  scor   human  verdicte']
     for entry in report['iterations']:
-        top = ', '.join(f'{name}×{count}' for name, count in list(entry['failedChecks'].items())[:5]) or '-'
         mark = ' ★' if entry['number'] == report.get('best') else '  '
-        lines.append(f'{entry["number"]:>5}{mark}{entry["fitness"]:>5}  {entry["passed"]}/{len(entry["trials"])}    {top}')
+        lines.append(f'{entry["number"]:>5}{mark}{entry["fitness"]:>5}  {entry["passed"]}/{len(entry["trials"])}    {_verdicts(entry["trials"])}')
     iterations = report['iterations']
     if len(iterations) >= 2:
         lines.append(f'\nEvoluție: scor {iterations[0]["fitness"]} → {iterations[-1]["fitness"]}, cel mai bun '

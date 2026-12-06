@@ -86,6 +86,15 @@ def create_routes(config, probes, sessions, devices, runner, tokens) -> list:
     def is_local_demo(request: web.Request) -> bool:
         return request.remote in LOCAL_ADDRESSES and not config.production
 
+    def client_of(request: web.Request) -> str:
+        """Adresa vizitatorului. Prin tunelul pornit pe acest calculator, cea data de tunel."""
+        remote = request.remote or ''
+        if remote in LOCAL_ADDRESSES:
+            forwarded = request.headers.get('CF-Connecting-IP', '').strip()
+            if 0 < len(forwarded) <= 45:
+                return forwarded
+        return remote
+
     def session_of(request: web.Request):
         session = sessions.get(request.match_info['sid'])
         if session is None:
@@ -154,7 +163,11 @@ def create_routes(config, probes, sessions, devices, runner, tokens) -> list:
         body = await read_body(request)
         if not allow_session.allow(request.remote):
             raise HttpError(429, 'too_many_sessions', 'Prea multe sesiuni într-un minut. Încearcă puțin mai târziu.')
+        client = client_of(request)
+        if runner.ban_left_ms(client) > 0:
+            raise HttpError(403, 'access_denied', 'Acces refuzat: verificarea a detectat automatizare.')
         session = sessions.create()
+        session.client = client
         # Browserul care avea deja un dispozitiv legat il pastreaza in sesiunea noua.
         previous = sessions.get(_field(body, 'previous'))
         if previous is not None:

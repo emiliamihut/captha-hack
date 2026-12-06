@@ -4,20 +4,7 @@ import { digitPattern } from '/shared/haptic.js';
 import { KEY_KEY, deviceKeys } from '/js/device-keys.js';
 import { el, showError } from '/js/ui.js';
 
-// Pagina de dispozitiv: telefonul (sau orice alt browser) care primește ce trimit probele
-// cu ctx.sendToDevice. Se conectează singură și se leagă din linkul QR sau cu codul afișat.
-//
-// Un helper nativ vorbește același protocol (pasii criptarii: shared/device-channel.js):
-//   conectare   io(server, { auth: { role: 'device', v: 2, publicKey, name, haptics } })
-//   primește    'device:challenge' { nonce, key, enrolled }, cu confirmare { proof, enroll? }
-//               'device:refused'   { error }: serverul nu primeste dispozitivul
-//               'device:state'     { n, data } → { paired, code, name }: de aici incolo e primit
-//               'probe'            { n, data } → { probe, type, payload }
-//               amandoua vin criptate pentru cheia dispozitivului: channel.open(eveniment, cadru)
-//   trimite     'device:release'
-//               'device:ready'   poate reda probele (aici: dupa ce omul atinge ecranul)
-//               'device:pair'    tokenul din QR (/device/#pair=…), cu confirmare { ok, error }
-//   haptics: false = nu poate vibra deloc (iPhone); lipsa inseamna ca poate
+// Pagina de dispozitiv: primeste ce trimit probele.
 
 const nodes = {
   connection: document.querySelector('#connection'),
@@ -31,15 +18,12 @@ const nodes = {
   log: document.querySelector('#log'),
 };
 
-// Linkul poate aduce #key=… (cheia serverului) si #pair=… (legarea din QR). Le scoatem din
-// adresa, ca o reincarcare sa nu refoloseasca tokenul.
 const fromLink = new URLSearchParams(location.hash.slice(1));
 if (location.hash) history.replaceState(null, '', location.pathname + location.search);
-let pairToken = fromLink.get('pair'); // se trimite o singura data, la prima conectare
-let pairing = pairToken !== null; // pana raspunde serverul nu aratam codul
-let state = { paired: false, code: null }; // ultima 'device:state'
+let pairToken = fromLink.get('pair');
+let pairing = pairToken !== null;
+let state = { paired: false, code: null };
 
-/** Cheia de inscriere a serverului. Vine o singura data, in linkul /device/#key=… */
 function enrollKey() {
   const key = fromLink.get('key');
   if (key) localStorage.setItem(KEY_KEY, key);
@@ -53,22 +37,19 @@ const REFUSALS = {
   too_many_devices: 'Serverul are prea multe dispozitive înscrise.',
 };
 
-// Chrome pe Android are navigator.vibrate; pe iPhone niciun browser nu il are.
 const canVibrate = typeof navigator.vibrate === 'function';
-const canStayAwake = 'wakeLock' in navigator; // doar pe https sau localhost
-const touch = matchMedia('(pointer: coarse)').matches; // telefon sau tableta
+const canStayAwake = 'wakeLock' in navigator;
+const touch = matchMedia('(pointer: coarse)').matches;
 nodes.unsupported.hidden = canVibrate || !touch;
-nodes.desktop.hidden = touch; // pe calculator vibreaza doar helperul de trackpad
+nodes.desktop.hidden = touch;
 
-// Cu ?debug în adresă, pagina listează mesajele primite. Doar pentru dezvoltare:
-// la proba haptică asta înseamnă codul pe ecran.
 const debug = new URLSearchParams(location.search).has('debug');
 nodes.debug.hidden = !debug;
 
 const keys = await deviceKeys();
-let channel = null; // canalul criptat al conexiunii curente
-let hellos = 0; // al catelea salut e cel mai nou: doar el schimba canalul
-let greeted = false; // dupa prima 'device:state' a conexiunii: serverul ne-a primit
+let channel = null;
+let hellos = 0;
+let greeted = false;
 
 const socket = io({
   autoConnect: keys !== null,
@@ -81,12 +62,9 @@ const socket = io({
   },
 });
 
-// ── Vibratii ────────────────────────────────────────────────────────────────
-// Browserul vibreaza doar dupa ce omul a atins pagina macar o data.
-
-let armed = false; // omul a atins ecranul: pagina are voie sa vibreze
-let current = null; // cifra in curs: { step, of, pattern, replays }
-let finished = false; // proba tocmai s-a terminat
+let armed = false;
+let current = null;
+let finished = false;
 let idleTimer = null;
 let wakeLock = null;
 
@@ -94,10 +72,8 @@ function vibrate(pattern) {
   if (canVibrate) navigator.vibrate(pattern);
 }
 
-/** Pulsurile dintr-un tipar, adica cifra. Doar pentru ?debug. */
 const pulses = (pattern) => pattern.filter((ms, index) => index % 2 === 0 && ms > 0).length;
 
-/** Ecranul ramane aprins: daca se stinge, pagina e ascunsa si vibratia se opreste. */
 async function keepAwake() {
   if (!canStayAwake || wakeLock || document.hidden) return;
   try {
@@ -110,7 +86,6 @@ async function keepAwake() {
   }
 }
 
-/** Prima atingere: o vibratie scurta de proba, apoi serverul afla ca dispozitivul e pregatit. */
 function arm() {
   vibrate(120);
   armed = true;
@@ -119,7 +94,6 @@ function arm() {
   renderHaptic();
 }
 
-/** O singura reluare pe cifra. */
 function replay() {
   if (!current || current.replays >= 1) return;
   current.replays += 1;
@@ -127,7 +101,6 @@ function replay() {
   renderHaptic();
 }
 
-/** Inapoi la asteptare dupa `ms`, daca serverul nu mai trimite nimic. */
 function idleAfter(ms) {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
@@ -143,13 +116,11 @@ function button(text, onclick, { primary = false, disabled = false } = {}) {
 
 function renderHaptic() {
   if (!canVibrate) {
-    // explicatia e in anuntul de sus
     nodes.haptic.replaceChildren(el('p', { class: 'muted', text: 'Legat, dar fără vibrații: proba haptică nu poate rula aici.' }));
     return;
   }
 
   if (current) {
-    // Doar pasul, fara nimic care sa mearga in ritmul vibratiilor.
     nodes.haptic.replaceChildren(
       el('p', { class: 'prompt', text: `Cifra ${current.step} din ${current.of}` }),
       el('p', { text: armed ? 'Numără vibrațiile, apoi apasă cifra pe calculator.' : 'Atinge butonul ca să simți cifra.' }),
@@ -194,7 +165,6 @@ function renderHaptic() {
   nodes.haptic.replaceChildren(...parts);
 }
 
-// Ce face dispozitivul cu fiecare mesaj: handlers[probă][tip](payload).
 const handlers = {
   haptic: {
     play({ step, of, pattern, windowMs }) {
@@ -214,8 +184,6 @@ const handlers = {
   },
 };
 
-// ── Conexiunea ─────────────────────────────────────────────────────────────
-
 function setConnection(on, text) {
   nodes.connection.dataset.on = String(on);
   nodes.connection.textContent = text;
@@ -227,7 +195,6 @@ function showState() {
   nodes.code.textContent = state.code ?? '';
 }
 
-/** Legarea din QR. Daca tokenul nu mai merge, ramane legarea cu cod. */
 async function pairFromLink() {
   const token = pairToken;
   pairToken = null;
@@ -235,7 +202,6 @@ async function pairFromLink() {
   try {
     reply = await socket.timeout(5000).emitWithAck('device:pair', token);
   } catch {
-    // fara raspuns de la server
   }
   pairing = false;
   if (!reply?.ok) {
@@ -250,7 +216,6 @@ socket.on('connect', () => {
   setConnection(true, 'conectat');
 });
 
-// Serverul cere dovada ca avem cheia privata; la prima vizita, si cheia de inscriere.
 socket.on('device:challenge', async (challenge, ack) => {
   hellos += 1;
   const mine = hellos;
@@ -258,9 +223,9 @@ socket.on('device:challenge', async (challenge, ack) => {
   try {
     answered = await answerChallenge(keys, challenge, enrollKey());
   } catch {
-    return; // salut care nu se poate citi: serverul renunta singur dupa cateva secunde
+    return;
   }
-  if (mine !== hellos) return; // un salut mai nou a venit intre timp
+  if (mine !== hellos) return;
   channel = answered;
   ack(channel.reply);
 });
@@ -286,14 +251,12 @@ socket.on('device:state', async (frame) => {
   try {
     opened = await channel.open('device:state', frame);
   } catch {
-    return; // cadru strain, stricat sau reluat
+    return;
   }
   const { paired, code } = opened;
   if (!greeted) {
-    // serverul ne-a primit: cheia de inscriere nu mai e de folos
     greeted = true;
     localStorage.removeItem(KEY_KEY);
-    // dupa o reconectare serverul a uitat ca eram pregatiti
     if (armed) socket.emit('device:ready', {});
     if (pairToken !== null) pairFromLink();
   }
@@ -311,7 +274,7 @@ socket.on('probe', async (frame) => {
   try {
     message = await channel.open('probe', frame);
   } catch {
-    return; // cadru strain, stricat sau reluat
+    return;
   }
   const { probe, type, payload } = message;
   handlers[probe]?.[type]?.(payload);
@@ -325,7 +288,6 @@ socket.on('probe', async (frame) => {
 
 document.querySelector('#release').addEventListener('click', () => socket.emit('device:release'));
 
-// Ecranul aprins se pierde cand pagina e ascunsa; il cerem din nou la revenire.
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && armed) keepAwake();
 });

@@ -3,29 +3,18 @@ import { createPairLink, getInfo, loadSession, pairDevice, releaseDevice } from 
 import { OWN_DEVICE, linkOwnDevice, ownDeviceLinked } from './own-device.js';
 import { el, showError } from './ui.js';
 
-// Panoul "Dispozitiv" din pagina probei Haptics.
-//   pe un Mac               "Pe acest laptop": trackpadul, prin helperul pornit pe acest Mac,
-//                           legat singur de pagina deschisa pe localhost
-//   pe un telefon Android   "Pe acest telefon": telefonul isi e singur dispozitiv (own-device.js)
-//   cu dispozitiv           starea lui si, pe laptop, "Dezleaga"
+// Panoul de dispozitiv din pagina Haptics.
 
-// Un singur dispozitiv: cel pe care e deschisa pagina. Pe `true` revine alegerea "Pe alt
-// dispozitiv" (telefon prin QR sau cod), iar trackpadul se leaga din nou doar la clic.
+// true: revine alegerea "Pe alt dispozitiv"
 export const OTHER_DEVICE = false;
-/** Telefonul acesta isi e singur dispozitiv. */
 export const ON_PHONE = !OTHER_DEVICE && OWN_DEVICE;
 
 const LOCAL = ['localhost', '127.0.0.1'];
 const HELPER_URL = `http://127.0.0.1:${HELPER_PORT}`;
-// helperul de trackpad exista doar pe Mac; un iPad se da drept Mac, dar are ecran tactil
 const ON_MAC = /Mac/.test(navigator.userAgent) && navigator.maxTouchPoints < 2;
-// Pagina deschisa de pe acest Mac (localhost) poate cauta singura helperul. De la alta adresa,
-// browserul cere intai voie omului, deci intrebam helperul abia la clic.
 const SAME_MAC = LOCAL.includes(location.hostname);
-// cum se porneste helperul pentru serverul acestei pagini
 const HELPER_COMMAND = SAME_MAC ? 'npm run trackpad' : `npm run trackpad -- ${location.origin}`;
-// Legarea fara clic se incearca o data pe pagina. Dupa un esec sau o dezlegare ceruta de om
-// ramane butonul: altfel doua taburi si-ar lua trackpadul unul altuia la nesfarsit.
+// legarea automata se incearca o data pe pagina
 let autoLink = !OTHER_DEVICE && SAME_MAC;
 
 const HELPER_ERRORS = {
@@ -33,7 +22,6 @@ const HELPER_ERRORS = {
   server_timeout: 'Serverul nu a răspuns helperului de trackpad. Încearcă din nou.',
   pair_link_expired: 'Legarea a expirat. Încearcă din nou.',
   device_already_bound: 'Sesiunea are deja un dispozitiv legat.',
-  // doar aplicatia helper (helpers/trackpad/app) raspunde cu cele de mai jos
   denied: 'În helper ai refuzat pagina aceasta. Ca să te răzgândești, închide helperul, deschide-l din nou și apasă iar.',
   busy: 'Helperul are deja o întrebare pe ecran. Răspunde-i acolo, apoi apasă din nou.',
   not_enrolled: 'Mac-ul acesta nu e înscris la server: helperul are nevoie de cheia de înscriere. Apasă din nou după ce o ai.',
@@ -55,10 +43,9 @@ const PHONE_ERRORS = {
   pair_link_expired: 'Legarea a expirat. Încearcă din nou.',
 };
 
-let serverInfo = null; // /api/info, cerut o singura data
+let serverInfo = null;
 const info = () => (serverInfo ??= getInfo().catch(() => ({ lanUrls: [], helperApp: false })));
 
-/** Intreaba helperul de trackpad de pe acest Mac (shared/local-helper.js). Arunca daca nu raspunde. */
 async function askHelper(route, body, ms = 6000) {
   const response = await fetch(`${HELPER_URL}${route}`, {
     method: body === undefined ? 'GET' : 'POST',
@@ -69,7 +56,6 @@ async function askHelper(route, body, ms = 6000) {
   return response.json();
 }
 
-/** Adresa paginii de dispozitiv pe care o poate deschide telefonul: din retea, nu localhost. */
 export async function deviceAddress() {
   let origin = location.origin;
   if (LOCAL.includes(location.hostname)) {
@@ -87,18 +73,14 @@ async function act(action, onSession) {
   }
 }
 
-/**
- * Linkul helperului de trackpad: <pagina>#code=ABCD leaga dispozitivul cu acel cod, fara tastat.
- * Intoarce sesiunea dupa legare, sau null daca adresa nu are cod ori legarea nu a mers.
- */
 async function pairFromLink() {
   const code = new URLSearchParams(location.hash.slice(1)).get('code');
   if (!code) return null;
-  history.replaceState(null, '', location.pathname + location.search); // o reincarcare nu mai incearca
+  history.replaceState(null, '', location.pathname + location.search);
   try {
     showError(null);
     const session = await loadSession();
-    if (session.device) await releaseDevice(); // linkul inseamna: foloseste dispozitivul acesta
+    if (session.device) await releaseDevice();
     return await pairDevice(code);
   } catch (error) {
     showError(
@@ -110,7 +92,6 @@ async function pairFromLink() {
   }
 }
 
-/** Leaga din link acum si ori de cate ori adresa primeste alt #code. `onSession` primeste sesiunea. */
 export function watchPairLink(onSession) {
   const run = async () => {
     const session = await pairFromLink();
@@ -120,10 +101,6 @@ export function watchPairLink(onSession) {
   return run();
 }
 
-/**
- * QR cu link de legare: telefonul care il scaneaza se leaga singur. Se reinnoieste cat sta pe ecran.
- * Intoarce { img, refresh }; `refresh()` cere un link nou acum.
- */
 function pairQr(address) {
   const img = el('img', { class: 'qr', alt: 'Cod QR pentru legarea telefonului', width: '148', height: '148' });
   let timer = null;
@@ -132,7 +109,6 @@ function pairQr(address) {
     try {
       const { token, ttlMs } = await createPairLink();
       img.src = `/api/qr?url=${encodeURIComponent(`${address}#pair=${token}`)}`;
-      // link nou putin inainte sa expire cel vechi
       timer = setTimeout(() => {
         if (img.isConnected) refresh();
       }, Math.max(ttlMs - 30_000, 10_000));
@@ -144,12 +120,6 @@ function pairQr(address) {
   return { img, refresh };
 }
 
-/**
- * Optiunea "Pe acest laptop": leaga trackpadul, prin helperul pornit pe acest Mac: aplicatia
- * din bara de meniu (se descarca de aici) sau helperul din terminal. Un helper pornit si
- * cunoscut se leaga singur (vezi autoLink); altfel, la clic.
- * `onFail()` e chemat dupa o legare nereusita (linkul de legare al sesiunii s-a schimbat).
- */
 function laptopChoice(onSession, onFail) {
   const status = el('p', {
     class: 'status',
@@ -157,7 +127,6 @@ function laptopChoice(onSession, onFail) {
     text: SAME_MAC ? 'Caut helperul de trackpad…' : 'Are nevoie de helperul de trackpad, pornit pe acest Mac',
   });
   const button = el('button', { class: 'btn primary', type: 'button', text: 'Folosește trackpadul', disabled: SAME_MAC });
-  // cum ajunge helperul pe acest Mac: aplicatia, daca serverul o are, altfel din terminal
   const hint = el('div', { class: 'stack', hidden: SAME_MAC });
   const terminal = el('p', { class: 'muted small' }, 'Pornește helperul într-un terminal cu ', el('code', { text: HELPER_COMMAND }), '.');
   hint.append(terminal);
@@ -184,35 +153,29 @@ function laptopChoice(onSession, onFail) {
   );
 
   let usable = false;
-  let trusted = false; // se poate lega fara sa intrebe omul nimic
-  /** answer = raspunsul helperului, sau null daca nu a raspuns. */
+  let trusted = false;
   const show = (answer) => {
     const there = answer?.app === HELPER_APP;
-    // aplicatia (are `known`) se conecteaza si la clic; helperul din terminal trebuie sa fie deja conectat
     usable = there && (answer.connected === true || 'known' in answer);
-    // aplicatia intreaba omul despre o pagina necunoscuta: aceea ramane la clic
     trusted = there && ('known' in answer ? answer.known === true : answer.connected === true);
     status.dataset.on = String(usable);
     hint.hidden = there;
-    button.disabled = SAME_MAC && !usable; // de la alta adresa, clicul e cel care intreaba
+    button.disabled = SAME_MAC && !usable;
     if (!there) status.textContent = SAME_MAC ? 'Helperul de trackpad nu e pornit' : 'Helperul de trackpad nu răspunde';
     else if (answer.known === false) status.textContent = 'Helperul e pornit. La primul clic te întreabă dacă pagina aceasta are voie.';
     else if (usable) status.textContent = 'Helperul de trackpad e pornit';
     else status.textContent = 'Helperul de trackpad e pornit, dar nu e conectat la server';
   };
 
-  // il cauta cat timp optiunea e pe ecran si el inca nu a raspuns: pornit intre timp, apare singur
   let looked = false;
   const look = async () => {
     if (!box.isConnected) return;
-    // intr-un tab din fundal intreaba o singura data, apoi asteapta sa fie privit
     if (!usable && (!looked || !document.hidden)) {
       looked = true;
       const answer = await askHelper('/', undefined, 1500).catch(() => null);
       if (!box.isConnected) return;
       show(answer);
     }
-    // doar din tabul privit: unul din fundal nu ia trackpadul celui folosit
     if (autoLink && trusted && !document.hidden) {
       autoLink = false;
       status.textContent = 'Leg trackpadul…';
@@ -221,15 +184,13 @@ function laptopChoice(onSession, onFail) {
     }
     setTimeout(look, 3000);
   };
-  if (SAME_MAC) setTimeout(look, 0); // dupa ce panoul ajunge in pagina
+  if (SAME_MAC) setTimeout(look, 0);
 
-  /** quiet = legare fara clic: un esec se spune aici, in optiune, nu ca eroare a paginii. */
   const link = async (quiet = false) => {
     button.disabled = true;
     try {
       if (!quiet) showError(null);
       const { token } = await createPairLink();
-      // termen lung: helperul poate astepta raspunsul omului (voie pentru pagina, cheia de inscriere)
       const reply = await askHelper('/pair', { token }, 300_000).catch(() => null);
       if (!reply) {
         show(null);
@@ -254,10 +215,6 @@ function laptopChoice(onSession, onFail) {
   return box;
 }
 
-/**
- * "Pe acest telefon": telefonul se leaga singur de sesiune si vibreaza el insusi.
- * Apare si cand sesiunea are deja un dispozitiv: pagina abia deschisa nu e inca conectata ca dispozitiv.
- */
 function phoneChoice(onSession) {
   const status = el('p', { class: 'status', 'data-on': 'false', text: 'Leg telefonul…' });
   const retry = el('button', { class: 'btn primary', type: 'button', text: 'Încearcă din nou', hidden: true });
@@ -273,7 +230,7 @@ function phoneChoice(onSession) {
     }
   };
   retry.addEventListener('click', link);
-  setTimeout(link, 0); // dupa ce panoul ajunge in pagina
+  setTimeout(link, 0);
   return el(
     'section',
     { class: 'choice' },
@@ -286,7 +243,6 @@ function phoneChoice(onSession) {
 
 function pairForm(address, onSession) {
   if (!OTHER_DEVICE) {
-    // helperul de trackpad merge doar pe Mac, iar din browser vibreaza doar un telefon Android
     if (!ON_MAC) {
       return [
         el('p', {
@@ -333,7 +289,6 @@ function pairForm(address, onSession) {
     }),
   ];
   let qr = null;
-  // telefonul isi tine cheia doar pe https: fara https, fara QR
   if (new URL(address).protocol !== 'https:') {
     parts.push(
       el('p', {
@@ -368,7 +323,6 @@ function pairForm(address, onSession) {
     form,
     el('p', { class: 'muted' }, 'Pentru verificarea prin lumină pe acest calculator nu este necesar un telefon sau un cod QR.'),
   );
-  // helperul de trackpad merge doar pe Mac: altundeva ramane doar celalalt dispozitiv
   if (!ON_MAC) return [intro, ...parts];
   return [
     intro,
@@ -383,7 +337,6 @@ function pairForm(address, onSession) {
 
 function deviceState(device, onSession) {
   if (ON_PHONE) {
-    // telefonul vibreaza abia dupa o atingere: cea de pe "Porneste proba"
     return [
       el('p', { class: 'status', 'data-on': String(device.connected), text: `Telefonul acesta · ${device.connected ? 'legat' : 'deconectat'}` }),
       el('p', {
@@ -392,7 +345,6 @@ function deviceState(device, onSession) {
       }),
     ];
   }
-  // conectat nu inseamna inca pregatit: telefonul vibreaza abia dupa o atingere
   let status = 'deconectat';
   let hint = OTHER_DEVICE
     ? 'Dispozitivul nu mai răspunde. Redeschide pagina lui (sau repornește helperul) ori leagă alt dispozitiv.'
@@ -413,7 +365,7 @@ function deviceState(device, onSession) {
     hint = OTHER_DEVICE ? 'Pe dispozitiv, atinge „Pregătește vibrațiile”, ca să poată vibra.' : 'Se pregătește…';
   }
   const release = () => {
-    autoLink = false; // omul l-a dezlegat: nu il legam la loc peste el
+    autoLink = false;
     return act(releaseDevice, onSession);
   };
   return [
@@ -427,27 +379,18 @@ function deviceState(device, onSession) {
   ];
 }
 
-/**
- * Intoarce render(session), care deseneaza panoul in `container`.
- * `onSession(session)` primeste sesiunea noua dupa legare sau dezlegare.
- * `need: 'haptics'` = pagina are nevoie de un dispozitiv care vibreaza.
- */
 export function devicePanel(container, { address, onSession, need = null }) {
-  let switched = false; // o singura data pe pagina
+  let switched = false;
   return (session) => {
     const device = session.device;
-    // Proba haptica, dar e legat ceva care nu vibreaza (helperul de luminozitate, ramas de la
-    // proba prin lumina): il dezleaga, iar trackpadul se leaga singur in locul lui.
     if (need === 'haptics' && autoLink && ON_MAC && !switched && device?.connected && (device.brightness || !device.haptics)) {
       switched = true;
       act(releaseDevice, onSession);
       return;
     }
-    // pe telefon, pagina abia deschisa se conecteaza intai ea ca dispozitiv, orice ar avea sesiunea
     const joining = ON_PHONE && !ownDeviceLinked();
     let state = device ? `${device.name}|${device.connected}|${device.ready}|${device.haptics}|${Boolean(device.brightness)}` : 'none';
     if (joining) state = 'joining';
-    // nu redesenam daca nu s-a schimbat nimic: s-ar pierde ce a tastat omul (si QR-ul)
     if (container.dataset.state === state) return;
     container.dataset.state = state;
     if (joining) container.replaceChildren(phoneChoice(onSession));

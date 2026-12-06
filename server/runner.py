@@ -54,6 +54,14 @@ class Runner:
         self._store = store
         self._config = config
         self._memories = {}  # ce tine minte o proba de la o sesiune la alta, cat merge serverul
+        self._banned = {}  # adresa -> pana cand nu mai primeste sesiuni, dupa un verdict "bot"
+
+    def ban_left_ms(self, client) -> int:
+        """Cat mai e blocata adresa. 0 = nu e blocata."""
+        now = self._config.now()
+        for key in [key for key, until in self._banned.items() if until <= now]:
+            del self._banned[key]
+        return max(0, self._banned.get(client, 0) - now)
 
     @staticmethod
     def _state_of(session, probe) -> ProbeState:
@@ -94,6 +102,9 @@ class Runner:
 
     async def start(self, session, probe) -> dict:
         state = self._state_of(session, probe)
+        # un verdict "bot" inchide sesiunea: nicio proba nu mai porneste
+        if any(other.result and other.result['verdict'] == 'bot' for other in session.probes.values()):
+            raise HttpError(403, 'access_denied', 'Acces refuzat: verificarea a detectat automatizare.')
         remaining = state.remaining(probe.max_attempts)
         if remaining['attemptsLeft'] <= 0:
             raise HttpError(429, 'no_attempts_left', 'Nu mai ai încercări la proba asta.')
@@ -179,6 +190,11 @@ class Runner:
         state.result = result
         if result['verdict'] == 'unclear':
             state.inconclusive += 1
+            # la probele cu raspuns corect sau gresit, limita de greseli inseamna "bot"
+            if getattr(probe, 'mistakes_to_bot', False) and state.inconclusive >= MAX_INCONCLUSIVE_ATTEMPTS:
+                result['verdict'] = 'bot'
+        if result['verdict'] == 'bot' and session.client and self._config.bot_ban_ms > 0:
+            self._banned[session.client] = finished_at + self._config.bot_ban_ms
         if getattr(probe, 'needs_device', False) and result['verdict'] == 'human':
             self._devices.run_passed(session)
         try:
