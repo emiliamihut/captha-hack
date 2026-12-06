@@ -8,12 +8,13 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "node server/index.js",
-    "dev": "node --watch server/index.js",
-    "site": "node demo-site/server.js",
+    "setup": "python3 -m venv .venv && .venv/bin/pip install -r requirements.txt",
+    "start": ".venv/bin/python -m server",
+    "dev": ".venv/bin/python -m server --watch",
+    "site": ".venv/bin/python demo-site/server.py",
     "trackpad": "node helpers/trackpad/trackpad.js",
-    "app": "node helpers/trackpad/app/build.js",
-    "test": "node --test \"test/**/*.test.js\""
+    "app": "python3 helpers/trackpad/app/build.py",
+    "test": ".venv/bin/python -m pytest"
   },
   "dependencies": {
     "express": "^5.3.0",

@@ -27,5 +27,6 @@ import haptic from './haptic.js';
 //   sendToDevice(type, payload)  mesaj către dispozitivul legat; întoarce false dacă lipsește
 //   sendToPage(type, payload)    mesaj către pagină
 //   save(record)                 scrie un fișier în data/<id>/ și îi întoarce calea
+//   memory                       obiect al probei, gol la pornirea serverului; ramane intre sesiuni
 
 export const probes = new Map([haptic, ecou].map((probe) => [probe.id, probe]));

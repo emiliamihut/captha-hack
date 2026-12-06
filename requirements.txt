@@ -1,0 +1,13 @@
+# Serviciul de verificare (python -m server) si site-ul de test
+aiohttp>=3.9
+python-socketio>=5.11
+cryptography>=42
+segno>=1.6
+
+# Motorul de analiza Ecou (server/ecou_analysis)
+numpy
+scipy
+
+# Teste (python -m pytest)
+pytest>=8
+pytest-asyncio>=0.24

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { io as connect } from 'socket.io-client';
@@ -142,7 +142,50 @@ export async function passHaptic(app, sid, device, clock, answer = (digit) => di
   }
 }
 
-/** Un traseu valid pentru Ecou: un cerc din `count` puncte. */
+const recording = async (shape) =>
+  JSON.parse(await readFile(new URL(`./fixtures/ecou-${shape}.json`, import.meta.url), 'utf8'));
+
+/**
+ * O sesiune Ecou reala, desenata pe trackpad: doua figuri, fiecare de doua ori. Vine din
+ * doua inregistrari ale aceleiasi persoane, puse una dupa alta.
+ * Intoarce { payload, elapsedMs, rounds }: ce a trimis pagina, cat a trecut pe ceasul
+ * serverului si ce s-a cerut. Cu `challenge` (cel primit la pornirea probei), se
+ * deseneaza figurile cerute de server, din punctele de pornire alese de el.
+ */
+export async function humanSession(challenge, shapes = challenge?.rounds.map((round) => round.shape) ?? ['circle', 'star']) {
+  const [first, second] = await Promise.all(shapes.map(recording));
+  const later = first.elapsedMs + 400;
+  const shift = (value) => (Array.isArray(value) ? value.map((time) => time + later) : value + later);
+  const attempts = [
+    ...first.payload.attempts,
+    ...second.payload.attempts.map((attempt) => ({
+      ...attempt, times: Object.fromEntries(Object.entries(attempt.times).map(([key, value]) => [key, shift(value)])),
+    })),
+  ].map((attempt, index) => {
+    const start = challenge?.rounds[Math.floor(index / 2)].start;
+    if (!start) return attempt;
+    const [dx, dy] = [start[0] * attempt.board[2] - attempt.dot[0], start[1] * attempt.board[3] - attempt.dot[1]];
+    return {
+      ...attempt,
+      dot: [attempt.dot[0] + dx, attempt.dot[1] + dy],
+      points: attempt.points.map((point) => ({ ...point, x: point.x + dx, y: point.y + dy })),
+      approach: attempt.approach.map(([x, y, ...rest]) => [x + dx, y + dy, ...rest]),
+    };
+  });
+  return {
+    payload: { ...first.payload, attempts },
+    elapsedMs: later + second.elapsedMs,
+    rounds: shapes.map((shape, index) => {
+      const { dot, board } = attempts[index * 2];
+      return { shape, start: [dot[0] / board[2], dot[1] / board[3]] };
+    }),
+  };
+}
+
+/** Patru desene calculate, cat cere proba Ecou: doua figuri, fiecare de doua ori. */
+export const computed = () => Array.from({ length: 4 }, () => ({ points: circle() }));
+
+/** Un traseu valid pentru Ecou: un cerc calculat, din `count` puncte. */
 export function circle(count = 32, radius = 100) {
   return Array.from({ length: count }, (_, index) => {
     const angle = (index / count) * 2 * Math.PI;

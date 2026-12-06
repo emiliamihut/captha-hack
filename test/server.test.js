@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { HttpError } from '../server/errors.js';
 import { VERSION, generateDeviceKey, publicKeyOf } from '../shared/device-channel.js';
 import { combineVerdicts } from '../shared/verdict.js';
-import { boot, circle, wait } from './helpers.js';
+import { boot, circle, computed, humanSession, wait } from './helpers.js';
 
 /** Leagă un dispozitiv nou de sesiune. */
 async function pair(app, sid) {
@@ -37,23 +37,31 @@ test('o sesiune nouă listează probele, fără verdict și fără secrete', asy
 });
 
 test('ecou: pornire, trimitere, salvare pe disc și verdict', async (t) => {
-  const app = await boot(t);
+  const clock = { time: Date.now() };
+  const app = await boot(t, { now: () => clock.time });
   const { id } = await app.session();
 
   const started = await app.api('POST', `/sessions/${id}/probes/ecou/start`);
   assert.equal(started.status, 200);
+  // două figuri diferite, fiecare de desenat de două ori, din alt punct
+  const { rounds } = started.body.challenge;
   assert.equal(started.body.challenge.attempts, 2);
-  assert.equal(started.body.challenge.start.length, 2);
+  assert.equal(rounds.length, 2);
+  assert.notEqual(rounds[0].shape, rounds[1].shape);
+  assert.notDeepEqual(rounds[0].start, rounds[1].start);
+  for (const round of rounds) assert.deepEqual(Object.keys(round).sort(), ['prompt', 'shape', 'start']);
   assert.equal(started.body.attemptsLeft, 4);
 
+  clock.time += 5000; // cât i-a luat omului să deseneze
   const sent = await app.api('POST', `/sessions/${id}/probes/ecou/submit`, {
     kind: 'test',
     device: 'mouse',
-    attempts: [{ points: circle(), pointerType: 'mouse', trusted: true }, { points: circle(40, 104) }],
+    attempts: [{ points: circle(), pointerType: 'mouse', trusted: true }, { points: circle(40, 104) }, { points: circle() }, { points: circle() }],
   });
   assert.equal(sent.status, 200);
   assert.equal(sent.body.done, true);
-  assert.equal(sent.body.result.verdict, 'unclear');
+  // cercuri calculate, parcurse cu viteză egală: nu le-a desenat o mână
+  assert.equal(sent.body.result.verdict, 'bot');
   assert.equal(sent.body.result.score, null);
   assert.equal(sent.body.result.details.metrics, undefined);
 
@@ -61,11 +69,12 @@ test('ecou: pornire, trimitere, salvare pe disc și verdict', async (t) => {
   assert.equal(files.length, 1);
   const saved = JSON.parse(await readFile(path.join(app.dataDir, 'ecou', files[0]), 'utf8'));
   assert.equal(saved.kind, 'test');
-  assert.equal(saved.challenge.shape, started.body.challenge.shape);
+  assert.deepEqual(saved.challenge.rounds, rounds.map(({ shape, start }) => ({ shape, start })));
+  assert.equal(saved.attempts.length, 4);
   assert.deepEqual(saved.attempts[1], { points: circle(40, 104), pointerType: 'unknown', trusted: false });
 
   const view = (await app.api('GET', `/sessions/${id}`)).body;
-  assert.equal(view.verdict, 'unclear');
+  assert.equal(view.verdict, 'bot');
   assert.equal(view.probes.find((probe) => probe.id === 'ecou').status, 'done');
 
   // Proba s-a închis: al doilea răspuns nu mai e primit.
@@ -81,19 +90,191 @@ test('ecou: date greșite ca formă → 400, iar proba rămâne pornită', async
 
   for (const body of [
     {},
-    { attempts: [{ points: circle() }] },
-    { attempts: [{ points: circle() }, { points: [[1, 2, 3]] }] },
-    { attempts: [{ points: circle() }, { points: circle().map(([x, y]) => [x, y, 'acum']) }] },
+    // doar două desene, cum cerea proba înainte, sau unul în plus
+    { attempts: computed().slice(0, 2) },
+    { attempts: [...computed(), { points: circle() }] },
+    { attempts: [...computed().slice(0, 3), { points: [[1, 2, 3]] }] },
+    { attempts: [...computed().slice(0, 3), { points: circle().map(([x, y]) => [x, y, 'acum']) }] },
   ]) {
     const refused = await app.api('POST', `/sessions/${id}/probes/ecou/submit`, body);
     assert.equal(refused.status, 400);
     assert.equal(refused.body.error, 'bad_payload');
   }
 
-  const accepted = await app.api('POST', `/sessions/${id}/probes/ecou/submit`, {
-    attempts: [{ points: circle() }, { points: circle() }],
-  });
+  const accepted = await app.api('POST', `/sessions/${id}/probes/ecou/submit`, { attempts: computed() });
   assert.equal(accepted.status, 200);
+});
+
+test('ecou: datele de urmărire sunt păstrate, iar cele cu formă greșită sunt lăsate deoparte', async (t) => {
+  const app = await boot(t);
+  const { id } = await app.session();
+  await app.api('POST', `/sessions/${id}/probes/ecou/start`);
+
+  const points = circle().map(([x, y, t]) => ({ x, y, t, type: 'pointermove', pressure: 0.5 }));
+  const column = points.map((_, index) => index);
+  const buttons = points.map(() => 1);
+  const tracked = {
+    points, pointerType: 'mouse', trusted: true, reactionTime: 640,
+    channels: { raw: column, buttons, twist: [1, 2], necunoscut: column },
+    board: [10, 20, 480, 300], dot: [120, 90],
+    mode: 'toggle', times: { ready: 5, down: 645, up: 1141, click: [400, 480], stop: 1300 },
+    approach: [[100, 80, -32, 0], [119, 90, -16, 0]], approachType: 'mouse',
+    misses: [[40, -30, 300]], discarded: { cancel: 1, short: 0 }, extraPointers: 0,
+  };
+  const sent = await app.api('POST', `/sessions/${id}/probes/ecou/submit`, {
+    v: 2,
+    device: 'mouse',
+    env: { dpr: 2, viewport: [1280, 720], pointer: 'fine', hover: true, webdriver: 'nu', altceva: 1 },
+    timeline: [['blur', 120]],
+    motion: [[1, 0, 0, 0, 0, 9.8, 0, null, null, null], ['rând greșit']],
+    attempts: [tracked, { points, approach: 'nimic', board: [1, 2] }, { points }, { points }],
+  });
+  assert.equal(sent.status, 200);
+
+  const [file] = await readdir(path.join(app.dataDir, 'ecou'));
+  const saved = JSON.parse(await readFile(path.join(app.dataDir, 'ecou', file), 'utf8'));
+  const [first, second] = saved.attempts;
+  // coloana de altă lungime și cea necunoscută nu ajung pe disc
+  assert.deepEqual(first.channels, { raw: column, buttons });
+  assert.deepEqual(first.board, tracked.board);
+  assert.deepEqual(first.dot, tracked.dot);
+  assert.deepEqual(first.times, tracked.times);
+  assert.equal(first.mode, 'toggle');
+  assert.deepEqual(first.approach, tracked.approach);
+  assert.equal(first.approachType, 'mouse');
+  assert.deepEqual(first.misses, tracked.misses);
+  assert.deepEqual(first.discarded, tracked.discarded);
+  assert.equal(first.extraPointers, 0);
+  assert.deepEqual(Object.keys(second).sort(), ['duration', 'pointerType', 'points', 'trusted']);
+
+  assert.equal(saved.v, 2);
+  assert.deepEqual(saved.env, { dpr: 2, viewport: [1280, 720], pointer: 'fine', hover: true });
+  assert.deepEqual(saved.timeline, [['blur', 120]]);
+  assert.equal(saved.motion, undefined);
+  assert.equal(typeof saved.elapsedMs, 'number');
+});
+
+/** Trece proba Ecou cu desenele unui om adevărat; `change` le poate strica înainte. */
+async function drawAsHuman(app, clock, change = (payload) => payload) {
+  const { id } = await app.session();
+  const { challenge } = (await app.api('POST', `/sessions/${id}/probes/ecou/start`)).body;
+  const { payload, elapsedMs } = await humanSession(challenge);
+  clock.time += elapsedMs;
+  const sent = await app.api('POST', `/sessions/${id}/probes/ecou/submit`, change(payload));
+  assert.equal(sent.status, 200);
+  return { id, sent: sent.body };
+}
+
+test('ecou: un om adevărat e „human”; radiografia ajunge doar în demo-ul local', async (t) => {
+  const clock = { time: Date.now() };
+  const app = await boot(t, { now: () => clock.time });
+
+  const { id, sent } = await drawAsHuman(app, clock);
+  assert.equal(sent.result.verdict, 'human');
+  assert.equal((await app.api('GET', `/sessions/${id}`)).body.verdict, 'human');
+  // răspunsul public nu spune nici scorul, nici ce s-a verificat
+  const { at, ...result } = sent.result;
+  assert.deepEqual(result, { verdict: 'human', score: null, details: { note: 'Desenele au fost analizate.' } });
+  // demo-ul local vede verificările, dar fără valorile măsurate
+  assert.ok(sent.preview.checks.length > 40);
+  for (const check of sent.preview.checks) {
+    assert.deepEqual(Object.keys(check).filter((key) => !['attempt', 'round'].includes(key)).sort(), ['id', 'label', 'state']);
+  }
+  // fiecare desen e verificat, nu doar primele două
+  assert.deepEqual([...new Set(sent.preview.checks.map((check) => check.attempt))].sort(), [0, 1, 2, 3, undefined].sort());
+
+  const [file] = await readdir(path.join(app.dataDir, 'ecou'));
+  const saved = JSON.parse(await readFile(path.join(app.dataDir, 'ecou', file), 'utf8'));
+  assert.equal(saved.verdict, 'human');
+  assert.equal(saved.checks.length, sent.preview.checks.length);
+  assert.ok(saved.checks.some((check) => typeof check.value === 'number'));
+  // desenele pornesc din punctele alese de server
+  assert.ok(saved.checks.filter((check) => check.id === 'start').every((check) => check.state === 'human'));
+
+  // pentru un vizitator de pe alt calculator nu există radiografie
+  process.env.NODE_ENV = 'production';
+  t.after(() => { delete process.env.NODE_ENV; });
+  assert.equal((await drawAsHuman(app, clock)).sent.preview, undefined);
+});
+
+/** Un desen neregulat, cu ritm neregulat; alt `seed`, alt desen. */
+function wobbly(seed) {
+  let t = 0;
+  return Array.from({ length: 48 }, (_, index) => {
+    const angle = (index / 48) * 2 * Math.PI;
+    const radius = 100 * (1 + 0.2 * Math.sin(3 * angle + seed) + 0.1 * Math.cos(seed * angle));
+    if (index > 0) t += 12 + 6 * Math.sin(index * 0.4 + seed);
+    return [300 + radius * Math.cos(angle), 200 + radius * Math.sin(angle), t];
+  });
+}
+
+test('ecou: un desen redat în altă sesiune, chiar mutat, mărit și rotit, e „bot”', async (t) => {
+  const clock = { time: Date.now() };
+  const app = await boot(t, { now: () => clock.time });
+
+  assert.equal((await drawAsHuman(app, clock)).sent.result.verdict, 'human');
+
+  // aceeași înregistrare, cu fiecare desen mărit și rotit în jurul punctului de pornire,
+  // iar unul întors și în oglindă
+  const [cos, sin] = [Math.cos(0.5), Math.sin(0.5)];
+  const turned = ({ dot: [x, y] }, flip) => (point) => ({
+    ...point,
+    x: x + 1.5 * (flip * (point.x - x) * cos - (point.y - y) * sin),
+    y: y + 1.5 * (flip * (point.x - x) * sin + (point.y - y) * cos),
+  });
+  const replayed = (await drawAsHuman(app, clock, (payload) => ({
+    ...payload,
+    attempts: payload.attempts.map((attempt, index) => ({ ...attempt, points: attempt.points.map(turned(attempt, index === 1 ? -1 : 1)) })),
+  }))).sent.result;
+  assert.equal(replayed.verdict, 'bot');
+  // nota ajunge la oricine: fără cifre din analiză
+  assert.doesNotMatch(replayed.details.note, /\d/);
+
+  const files = await readdir(path.join(app.dataDir, 'ecou'));
+  const saved = await Promise.all(files.map(async (file) => JSON.parse(await readFile(path.join(app.dataDir, 'ecou', file), 'utf8'))));
+  assert.deepEqual(saved.map((record) => record.replay).sort(), ['same', null].sort());
+});
+
+test('ecou: un răspuns sosit mai repede decât au durat desenele e „bot”', async (t) => {
+  const clock = { time: Date.now() };
+  const app = await boot(t, { now: () => clock.time });
+  const { id } = await app.session();
+  await app.api('POST', `/sessions/${id}/probes/ecou/start`);
+
+  // patru desene de câte o jumătate de secundă, sosite după 100 ms
+  clock.time += 100;
+  const sent = await app.api('POST', `/sessions/${id}/probes/ecou/submit`, { attempts: [1, 2, 3, 4].map((seed) => ({ points: wobbly(seed) })) });
+  assert.equal(sent.body.result.verdict, 'bot');
+
+  const [file] = await readdir(path.join(app.dataDir, 'ecou'));
+  const saved = JSON.parse(await readFile(path.join(app.dataDir, 'ecou', file), 'utf8'));
+  assert.equal(saved.elapsedMs, 100);
+  assert.ok(saved.claimedMs > 1000);
+});
+
+test('ecou: eticheta de colectare e primită doar când serverul strânge date', async (t) => {
+  const app = await boot(t);
+  const labelled = async () => {
+    const { id } = await app.session();
+    await app.api('POST', `/sessions/${id}/probes/ecou/start`);
+    await app.api('POST', `/sessions/${id}/probes/ecou/submit`, {
+      kind: 'human', participantId: 'p07', device: 'trackpad',
+      attempts: Array.from({ length: 4 }, () => ({ points: wobbly(Math.random() * 100) })),
+    });
+    const files = (await readdir(path.join(app.dataDir, 'ecou'))).sort();
+    return JSON.parse(await readFile(path.join(app.dataDir, 'ecou', files.at(-1)), 'utf8'));
+  };
+
+  const plain = await labelled();
+  assert.equal(plain.kind, 'unlabeled');
+  assert.equal(plain.participantId, undefined);
+  assert.equal(plain.device, 'trackpad');
+
+  process.env.ECOU_COLLECT = '1';
+  t.after(() => delete process.env.ECOU_COLLECT);
+  const collected = await labelled();
+  assert.equal(collected.kind, 'human');
+  assert.equal(collected.participantId, 'p07');
 });
 
 test('o probă expirată nu mai primește răspuns', async (t) => {
@@ -271,7 +452,8 @@ test('socket: sesiune necunoscută, rol greșit și dispozitiv fără o cheie pu
 });
 
 test('tokenul: un verdict, o singură folosire, doar cu secretul site-ului', async (t) => {
-  const app = await boot(t, { siteSecret: 'secretul-site-ului', returnOrigins: ['http://site.test'] });
+  const clock = { time: Date.now() };
+  const app = await boot(t, { siteSecret: 'secretul-site-ului', returnOrigins: ['http://site.test'], now: () => clock.time });
   const { id } = await app.session();
   const verify = (body) => app.api('POST', '/siteverify', body);
 
@@ -280,7 +462,8 @@ test('tokenul: un verdict, o singură folosire, doar cu secretul site-ului', asy
   assert.equal(early.body.error, 'no_verdict');
 
   await app.api('POST', `/sessions/${id}/probes/ecou/start`);
-  await app.api('POST', `/sessions/${id}/probes/ecou/submit`, { attempts: [{ points: circle() }, { points: circle() }] });
+  clock.time += 5000;
+  await app.api('POST', `/sessions/${id}/probes/ecou/submit`, { attempts: computed() });
 
   for (const returnUrl of ['http://alt-site.test/', 'javascript:alert(1)', 'nu e adresă', 42]) {
     const refused = await app.api('POST', `/sessions/${id}/token`, { returnUrl });
@@ -297,7 +480,7 @@ test('tokenul: un verdict, o singură folosire, doar cu secretul site-ului', asy
   assert.equal((await verify({ token: issued.body.token })).status, 401);
 
   const first = await verify({ secret: 'secretul-site-ului', token: issued.body.token });
-  assert.deepEqual(first.body, { success: true, verdict: 'unclear', probes: { haptic: null, ecou: 'unclear' } });
+  assert.deepEqual(first.body, { success: true, verdict: 'bot', probes: { haptic: null, ecou: 'bot' } });
   const second = await verify({ secret: 'secretul-site-ului', token: issued.body.token });
   assert.deepEqual(second.body, { success: false, error: 'invalid_or_used_token' });
   assert.deepEqual((await verify({ secret: 'secretul-site-ului' })).body, { success: false, error: 'invalid_or_used_token' });
@@ -308,7 +491,7 @@ test('tokenul expiră', async (t) => {
   const app = await boot(t, { now: () => time, tokenTtlMs: 1000 });
   const { id } = await app.session();
   await app.api('POST', `/sessions/${id}/probes/ecou/start`);
-  await app.api('POST', `/sessions/${id}/probes/ecou/submit`, { attempts: [{ points: circle() }, { points: circle() }] });
+  await app.api('POST', `/sessions/${id}/probes/ecou/submit`, { attempts: computed() });
   const { token } = (await app.api('POST', `/sessions/${id}/token`)).body;
 
   time += 1001;

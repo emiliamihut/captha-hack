@@ -7,6 +7,7 @@ import { HttpError } from './errors.js';
  */
 export function createRunner({ probes, devices, store, config }) {
   const { now, log } = config;
+  const memories = new Map();
 
   function stateOf(session, probe) {
     let state = session.probes.get(probe.id);
@@ -15,6 +16,12 @@ export function createRunner({ probes, devices, store, config }) {
       session.probes.set(probe.id, state);
     }
     return state;
+  }
+
+  // ce tine minte o proba de la o sesiune la alta, cat merge serverul
+  function memoryOf(probe) {
+    if (!memories.has(probe.id)) memories.set(probe.id, {});
+    return memories.get(probe.id);
   }
 
   /** Ce primește o probă în `start` și `submit`. */
@@ -27,6 +34,7 @@ export function createRunner({ probes, devices, store, config }) {
       sendToDevice: (type, payload) => devices.sendToDevice(session, message(type, payload)),
       sendToPage: (type, payload) => devices.sendToPage(session, message(type, payload)),
       save: (record) => store.save(probe.id, record),
+      memory: memoryOf(probe),
       log,
     };
   }

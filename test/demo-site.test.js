@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createSite } from '../demo-site/server.js';
-import { boot, circle, passHaptic } from './helpers.js';
+import { boot, computed, passHaptic } from './helpers.js';
 
 /** Pornește site-ul de test legat de un serviciu de verificare pornit de `boot`. */
 async function bootSite(t, options) {
@@ -58,18 +58,20 @@ test('site-ul publică doar cu un token „human”, o singură dată', async (t
 });
 
 test('site-ul refuză un verdict care nu e „human”', async (t) => {
-  const app = await boot(t);
+  const clock = { time: Date.now() };
+  const app = await boot(t, { now: () => clock.time });
   const site = await bootSite(t, { verifyUrl: app.url, secret: app.config.siteSecret });
 
   const { id } = await app.session();
   await app.api('POST', `/sessions/${id}/probes/ecou/start`);
-  await app.api('POST', `/sessions/${id}/probes/ecou/submit`, { attempts: [{ points: circle() }, { points: circle() }] });
+  clock.time += 5000; // cât i-a luat omului să deseneze
+  await app.api('POST', `/sessions/${id}/probes/ecou/submit`, { attempts: computed() });
   const { token } = (await app.api('POST', `/sessions/${id}/token`)).body;
 
   const refused = await site.post({ name: 'Bot', text: 'Reclamă.', token });
   assert.equal(refused.status, 403);
   assert.equal(refused.body.error, 'not_human');
-  assert.equal(refused.body.verdict, 'unclear');
+  assert.equal(refused.body.verdict, 'bot');
 });
 
 test('site-ul nu publică dacă secretul lui e greșit sau serviciul nu răspunde', async (t) => {

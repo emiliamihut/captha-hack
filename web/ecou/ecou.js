@@ -1,16 +1,27 @@
 import { openProbe } from '/js/probe.js';
-import { el } from '/js/ui.js';
+import { el, verdictBadge } from '/js/ui.js';
+import { askMotion, startCapture } from './capture.js';
 import { analysisResult, drawingResult } from './result.js';
 
 const probe = await openProbe('ecou');
-const MIN_POINTS = 8;
-const MAX_POINTS = 5000;
+
+// La strans date: /ecou/?kind=human&participant=p07&device=trackpad
+// Serverul tine cont de kind si participant doar pornit cu ECOU_COLLECT=1.
+const labels = new URLSearchParams(location.search);
+
+const REJECTED = {
+  short: 'Am primit prea puține puncte. Încearcă din nou.',
+  long: 'Desenul a durat prea mult. Încearcă din nou.',
+  cancel: 'Desenul a fost întrerupt. Încearcă din nou.',
+};
 
 function startButton(label) {
   const button = el('button', { class: 'btn primary', type: 'button', text: label });
   button.addEventListener('click', async () => {
     button.disabled = true;
     try {
+      // cererea de acord pleaca din clic si se incheie inainte sa porneasca timpul probei
+      await askMotion();
       const { challenge } = await probe.start();
       showChallenge(challenge);
     } catch (error) {
@@ -21,112 +32,89 @@ function startButton(label) {
   return button;
 }
 
-function showChallenge({ prompt, start, attempts: count }) {
+/** `rounds` figuri, fiecare desenata de `perRound` ori, din punctul ei de pornire. */
+function showChallenge({ rounds, attempts: perRound }) {
+  const count = rounds.length * perRound;
   const attempts = [];
+  const prompt = el('p', { class: 'prompt' });
   const status = el('p', { role: 'status' });
   const dot = el('span', { class: 'start-dot', 'aria-hidden': 'true' });
-  dot.style.left = `${start[0] * 100}%`;
-  dot.style.top = `${start[1] * 100}%`;
   const board = el('div', { class: 'board ecou-board', 'aria-label': 'Zona de desen Ecou' }, dot);
-  probe.stage.replaceChildren(el('p', { class: 'prompt', text: prompt }), status, board);
+  // cu mouse sau trackpad se poate desena si fara sa tii apasat
+  const hint = matchMedia('(any-pointer: fine)').matches
+    ? el('p', { class: 'small muted', text: 'Ține apăsat cât desenezi. Pe trackpad poți și altfel: un clic pe punct pornește desenul, al doilea îl oprește.' })
+    : null;
+  probe.stage.replaceChildren(prompt, status, board, hint);
 
-  let readyAt = performance.now();
-  let active;
-  function showReady(message = attempts.length === 0 ? 'Pornește din punctul albastru.' : 'Repetă primul desen din memorie, în aceeași direcție și la aceeași mărime.') {
-    status.textContent = `Desenul ${attempts.length + 1} din ${count}. ${message}`;
-    readyAt = performance.now();
-  }
-
-  function record(event, type) {
-    const { bounds, startedAt, points } = active;
-    const t = Math.max(points.at(-1)?.t ?? 0, event.timeStamp - startedAt);
-    points.push({
-      x: event.clientX - bounds.left,
-      y: event.clientY - bounds.top,
-      t, type,
-      pressure: event.pressure,
-      width: event.width,
-      height: event.height,
-      tiltX: event.tiltX,
-      tiltY: event.tiltY,
-    });
-  }
-
-  board.addEventListener('pointerdown', (event) => {
-    if (active || !event.isPrimary || event.button !== 0) return;
-    const bounds = board.getBoundingClientRect();
-    const marker = dot.getBoundingClientRect();
-    const dx = event.clientX - (marker.left + marker.width / 2);
-    const dy = event.clientY - (marker.top + marker.height / 2);
-    if (Math.hypot(dx, dy) > 24) return;
-    event.preventDefault();
-    board.setPointerCapture(event.pointerId);
-    active = {
-      id: event.pointerId, bounds, startedAt: event.timeStamp, points: [],
-      pointerType: event.pointerType || 'unknown',
-      reactionTime: Math.max(0, event.timeStamp - readyAt),
-    };
-    board.classList.add('drawing');
-    record(event, 'pointerdown');
+  const capture = startCapture(board, dot, {
+    onDrawing(drawing, mode) {
+      board.classList.toggle('drawing', drawing);
+      // cursorul ramane ascuns si in afara panzei cat dureaza desenul
+      document.documentElement.classList.toggle('ecou-drawing', drawing);
+      if (drawing && mode === 'toggle') status.textContent = 'Desenezi. Apasă încă o dată ca să te oprești.';
+    },
+    onRejected: (reason) => showReady(REJECTED[reason]),
+    onAttempt(attempt) {
+      attempts.push(attempt);
+      if (attempts.length < count) {
+        showReady();
+        return;
+      }
+      const device = attempts.every((item) => item.pointerType === attempts[0].pointerType)
+        ? attempts[0].pointerType
+        : 'unknown';
+      void send(perRound, {
+        ...capture.finish(),
+        device: labels.get('device') ?? device,
+        kind: labels.get('kind') ?? undefined,
+        participantId: labels.get('participant') ?? undefined,
+        attempts,
+      });
+    },
   });
 
-  board.addEventListener('pointermove', (event) => {
-    if (event.pointerId !== active?.id) return;
-    const samples = event.getCoalescedEvents?.();
-    for (const sample of samples?.length ? samples : [event]) {
-      if (active.points.length >= MAX_POINTS - 1) break;
-      record(sample, 'pointermove');
-    }
-  });
-
-  function cancel(event) {
-    if (event.pointerId !== active?.id) return;
-    active = undefined;
-    board.classList.remove('drawing');
-    showReady('Desenul a fost întrerupt. Încearcă din nou.');
+  function showReady(message) {
+    const round = rounds[Math.floor(attempts.length / perRound)];
+    const repeat = attempts.length % perRound > 0;
+    prompt.textContent = round.prompt;
+    dot.style.left = `${round.start[0] * 100}%`;
+    dot.style.top = `${round.start[1] * 100}%`;
+    const next = repeat ? 'Repetă desenul dinainte din memorie, în aceeași direcție și la aceeași mărime.'
+      : attempts.length === 0 ? 'Pornește din punctul albastru.'
+        : 'Figură nouă, din alt punct. Pornește din punctul albastru.';
+    status.textContent = `Desenul ${attempts.length + 1} din ${count}. ${message ?? next}`;
+    capture.ready();
   }
-  board.addEventListener('pointercancel', cancel);
-  board.addEventListener('lostpointercapture', cancel);
-
-  board.addEventListener('pointerup', (event) => {
-    if (event.pointerId !== active?.id) return;
-    record(event, 'pointerup');
-    const { points, pointerType, reactionTime } = active;
-    active = undefined;
-    board.classList.remove('drawing');
-    if (points.length < MIN_POINTS || !points.some((point) => point.x !== points[0].x || point.y !== points[0].y)) {
-      showReady('Am primit prea puține puncte. Încearcă din nou.');
-      return;
-    }
-    attempts.push({ points, pointerType, reactionTime, duration: points.at(-1).t });
-    if (attempts.length < count) {
-      showReady();
-      return;
-    }
-    const device = attempts.every((attempt) => attempt.pointerType === attempts[0].pointerType)
-      ? attempts[0].pointerType
-      : 'unknown';
-    void send({ device, attempts });
-  });
 
   showReady();
 }
 
-async function send(payload) {
-  probe.stage.replaceChildren(drawingResult(payload.attempts));
+function send(perRound, payload) {
+  probe.stage.replaceChildren(drawingResult(payload.attempts, perRound));
   const outcome = document.querySelector('#outcome');
   outcome.hidden = false;
-  outcome.replaceChildren(el('p', { role: 'status', text: 'Se calculează diferența dintre desene…' }));
+  return submit(payload, outcome);
+}
+
+async function submit(payload, outcome) {
+  outcome.replaceChildren(el('p', { role: 'status', text: 'Se analizează desenele…' }));
   try {
     const { result, attemptsLeft, preview } = await probe.submit(payload);
     if (preview) {
-      outcome.replaceChildren(analysisResult(preview, payload.attempts));
-      if (!preview.comparison && result.details?.note) outcome.append(el('p', { text: result.details.note }));
+      outcome.replaceChildren(verdictBadge(result.verdict, 'large'), analysisResult(preview, payload.attempts));
       outcome.append(el('a', { class: 'btn', href: '/', text: 'Înapoi la probe' }));
     } else probe.showResult(result, attemptsLeft);
     if (attemptsLeft > 0) outcome.append(startButton('Desenează din nou'));
   } catch (error) {
     probe.showError(error);
+    // serverul n-a raspuns sau s-a incurcat: proba e inca deschisa, desenele se pot retrimite
+    if (error.code === 'offline' || error.status >= 500) {
+      outcome.replaceChildren(
+        el('p', { text: 'Desenele nu au ajuns la server. Sunt încă aici și le poți trimite din nou.' }),
+        el('button', { class: 'btn primary', type: 'button', text: 'Trimite din nou', onclick: () => submit(payload, outcome) }),
+      );
+      return;
+    }
     outcome.replaceChildren(el('p', { text: 'Nu am primit rezultatul analizei.' }), startButton('Pornește o probă nouă'));
   }
 }

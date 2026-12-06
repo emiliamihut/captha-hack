@@ -8,13 +8,24 @@ Verificare umană fără CAPTCHA clasic. Repo-ul are trei părți:
 
 ## Pornire
 
-Ai nevoie de Node 22 sau mai nou.
+Serviciul, site-ul de test și testele sunt scrise în Python (aiohttp, python-socketio). Paginile din `web/` și `shared/` sunt JavaScript, fiindcă rulează în browser. Helperul de trackpad e în Swift, cu un curier în Node.
+
+Ai nevoie de Python 3.9 sau mai nou. Node (22 sau mai nou) și `npm install` sunt necesare doar pentru helperul de trackpad din terminal (`npm run trackpad`).
 
 ```bash
-npm install
-npm run dev     # serviciul de verificare: http://localhost:3000
+npm run setup   # o dată: mediul Python din .venv, cu tot ce e în requirements.txt
+npm run dev     # serviciul de verificare: http://localhost:3000 (repornește singur când se schimbă codul din server/)
 npm run site    # în alt terminal, site-ul de test: http://localhost:4000
 npm test
+```
+
+Fără npm, aceleași comenzi:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m server --watch
+.venv/bin/python demo-site/server.py
+.venv/bin/python -m pytest
 ```
 
 Ca să vezi tot drumul:
@@ -29,9 +40,32 @@ Pentru vibrații adevărate, vezi [Proba haptică](#proba-haptică).
 
 ### Pornire cu analiza Ecou
 
-În același mediu în care rulezi Node, activează un mediu virtual Python și instalează dependențele cu `python -m pip install -r server/ecou_analysis/requirements.txt`. Serverul folosește implicit `python` pe Windows și `python3` pe Linux. Dacă ai mai multe instalări, setează `ECOU_PYTHON` la calea executabilului din mediul virtual înainte de `npm run dev`.
+Motorul de analiză (`server/ecou_analysis`) rulează cu același Python ca serverul, din `.venv`, deci nu e nimic de instalat separat: NumPy și SciPy sunt în `requirements.txt`. Ca să-l rulezi cu alt interpretor, setează `ECOU_PYTHON` la calea lui înainte de `npm run dev`.
 
-Deschide `http://localhost:3000/ecou/` și desenează forma de două ori. Sesiunea și analiza se salvează în `data/ecou/`. Verdictul fără referință rămâne „Neclar”, chiar când analiza produce metrici. Pentru o referință validată, setează `ECOU_REFERENCE` la calea fișierului privat.
+Deschide `http://localhost:3000/ecou/`. Proba cere două figuri diferite, fiecare desenată de două ori (întâi liber, apoi din memorie), fiecare figură din alt punct de pornire: patru desene. Sesiunea, verificările și analiza se salvează în `data/ecou/`; `challenge.rounds` spune ce s-a cerut, iar desenele 1–2 și 3–4 sunt cele două runde. Motorul Python primește câte o rundă, în forma de dinainte (`challenge.shape` și două desene), iar rezultatele lui stau în `analyses`. Pentru o referință validată a motorului Python, setează `ECOU_REFERENCE` la calea fișierului privat.
+
+Ce înregistrează pagina e descris la începutul fișierului `web/ecou/capture.js`.
+
+#### Verdictul Ecou
+
+Verdictul îl dă `server/ecou_verdict.py`, pe toate cele patru desene la un loc, din ce a înregistrat pagina, și merge și fără motorul de analiză. Nu întreabă dacă desenul e imperfect, fiindcă un program își poate adăuga greșeli. Întreabă dacă greșelile arată ca ale unei mâini și dacă semnalele se potrivesc între ele. Fiecare verificare spune „firesc”, „indiciu de program” sau „nu se poate spune”; ce lipsește (apăsare, drumul cursorului la deget) nu e pedepsit.
+
+- **Imposibilități**, care dau singure „Pare automat”: evenimente create de un script, browser condus de un program, deget pe un calculator fără ecran tactil, desene mai lungi decât a trecut pe ceasul serverului, un desen văzut deja în altă sesiune (`server/ecou-replay.js` îl recunoaște și mutat, mărit, rotit sau întors în oglindă; memoria ține cât merge serverul), două desene cu aceleași momente de timp, chiar la figuri diferite.
+- **Perechea**, la fiecare figură: desenul repetat nu e copia primului, nici ca formă, nici ca ritm. Dacă nu prea seamănă, nu se spune nimic: sunt oameni care repetă prost.
+- **Toate desenele**: pornesc din punctele alese de server, pauzele și duratele nu se repetă la fel de patru ori, iar dispozitivul are același ritm în toate.
+- **Mișcarea**: viteza variază, desenul pornește și se oprește lin, mâna încetinește la colțuri, linia nu tremură ca un zgomot adăugat, nicio porțiune nu e trasă cu rigla.
+- **Figura** (`server/ecou_ideal.py`): cât de departe e fiecare desen de cercul, inima sau steaua „din manual”, oricum ar fi rotit, mărit sau întors. O mână nu nimerește figura ideală; un program care o calculează, da. Desenele reale măsurate stau la cel puțin 0,06 (cerc) și 0,10 (inimă, stea) din mărimea figurii; sub 0,04, respectiv 0,08, desenul e prea exact. Se judecă și media pe toate desenele: unul reușit i se poate întâmpla oricui, patru la rând nu. Prinde doar figura din manual: un program care desenează intenționat strâmb trece de verificarea asta.
+- **Figura cerută** (tot `server/ecou_ideal.py`): desenul trebuie să fie cercul, inima sau steaua cerută, nu o linie, o mâzgăleală sau altă figură. Aici linia e urmărită de la un capăt la altul, în ordine, și comparată cu fiecare dintre cele trei figuri, pornite din orice punct, în orice sens, oricât de turtite, închise complet sau nu. Figura cerută trebuie să fie cea cu care desenul seamănă cel mai bine, cu un avans de cel puțin 1,15 față de celelalte (desenele reale au cel puțin 1,27; altceva decât s-a cerut, sub 1,1), și să aibă colțurile ei: niciunul la cerc, cel puțin unul la inimă, cel puțin trei la stea. Un desen care nu e figura cerută nu e semn de program, dar proba nu e trecută: verdictul rămâne `unclear`, iar omul află că „cel puțin un desen nu seamănă cu figura cerută”. E îngăduitoare cu figurile apropiate: un pătrat cu colțuri rotunjite trece drept cerc.
+- **Obiceiurile**: timp de reacție (mai lung la o figură nouă decât la repetare), drumul cursorului până la punct, clipa de răgaz dintre apăsare și pornire.
+- **Dispozitivul**: punctele sosesc în ritmul unui dispozitiv real, ajung în pagină după ce s-au întâmplat, apar doar când cursorul se mișcă, iar datele de mouse sunt ale unui mouse.
+
+Indiciile de program se adună: de la trei puncte în sus verdictul e „Pare automat”. Aceeași verificare picată la mai multe desene se numără o dată, ca o ciudățenie a dispozitivului să nu ajungă singură acolo. Picată la un singur desen din patru e doar un indiciu slab: un program greșește la fel de fiecare dată, o mână nu. „Pare om” cere o înregistrare completă, cel mult un indiciu slab și cel puțin 60% din verificări trecute. Restul e „Neclar”. Motorul Python, când are o referință validată, poate doar să retragă un „Pare om”.
+
+Pragurile vin din opt sesiuni reale făcute de o singură persoană pe un trackpad de MacBook și din imitatorii din `test/test_ecou_verdict.py`. Pe deget, creion și mouse obișnuit nu au fost încă măsurate: strânge desene cu `ECOU_COLLECT=1` și verifică-le. Un program care cunoaște toate regulile și le respectă pe toate trece; verificările ridică prețul, nu îl fac infinit.
+
+Lista verificărilor („Radiografie”) și scorurile ajung doar la o pagină deschisă de pe același calculator cu serverul; celelalte primesc numai verdictul.
+
+Pentru strâns date etichetate, pornește serverul cu `ECOU_COLLECT=1` și deschide `http://localhost:3000/ecou/?kind=human&participant=p07&device=trackpad`. Fără `ECOU_COLLECT=1`, `kind` și `participant` din adresă sunt ignorate.
 
 ## Ce e gata și ce urmează
 
@@ -39,36 +73,41 @@ Deschide `http://localhost:3000/ecou/` și desenează forma de două ori. Sesiun
 |---|---|
 | Sesiuni, încercări, termen-limită, verdictul sesiunii | Gata, cu teste |
 | Canalul către dispozitiv și legarea prin cod | Gata, cu teste |
-| Dispozitive înscrise, cu cheie proprie, și cifre criptate până la dispozitiv | Gata, cu teste de atac (`test/security.test.js`) |
+| Dispozitive înscrise, cu cheie proprie, și cifre criptate până la dispozitiv | Gata, cu teste de atac (`test/test_security.py`) |
 | Token pentru site-uri și `siteverify` | Gata, cu teste |
 | Proba haptică pe server | Gata, cu teste: cifră cu cifră, fereastră fixă, verdict doar la final |
 | Proba haptică în pagină și pe telefon | Gata: tastele 1–5 și bara de timp; telefonul Android vibrează din Chrome |
 | Helperul de trackpad (MacBook) | Gata: `npm run trackpad` |
 | Aplicația helper pentru Mac (fără terminal) | Gata: `npm run app` o construiește, pagina o dă la descărcare. Nesemnată cu cont Apple: prima deschidere trebuie permisă din Configurări sistem |
-| Ecou pe server | Validează traseele, apelează Python și salvează analiza privat |
-| Ecou în pagină | Capturează două desene pe nevăzute și trimite automat datele |
+| Ecou pe server | Validează traseele și dă verdictul om / automat din verificările de mai sus, cu teste pe desene reale și pe imitatori; apelează motorul de analiză și salvează totul privat. De măsurat pe deget, creion și mouse |
+| Ecou în pagină | Capturează patru desene pe nevăzute (două figuri, fiecare de două ori), cu mouse, trackpad (ținut apăsat sau clic–clic), deget sau creion, și trimite automat datele |
 
 ## Structură
 
 ```
-server/
-  index.js          pornește serviciul
-  app.js            leagă toate părțile (folosit și de teste)
-  config.js         setări și variabile de mediu
-  routes.js         API-ul HTTP
-  runner.js         regulile comune ale probelor
-  sessions.js       sesiunile, în memorie
-  devices.js        canalul în timp real: pagini și dispozitive
-  channel.js        salutul și criptarea către dispozitiv
-  enrollment.js     dispozitivele înscrise și cheia de înscriere
-  tokens.js         tokenurile pentru site-uri
-  store.js          scrierea în data/
-  analyze-ecou.js    puntea dintre Node și Python
-  ecou_analysis/   motorul Python și testele lui
+server/             serviciul de verificare (Python)
+  __main__.py       pornește serviciul: python -m server
+  app.py            leagă toate părțile (folosit și de teste)
+  config.py         setări și variabile de mediu
+  routes.py         API-ul HTTP
+  runner.py         regulile comune ale probelor
+  sessions.py       sesiunile, în memorie
+  devices.py        canalul în timp real: pagini și dispozitive
+  channel.py        salutul și criptarea către dispozitiv
+  enrollment.py     dispozitivele înscrise și cheia de înscriere
+  tokens.py         tokenurile pentru site-uri
+  store.py          scrierea în data/
+  qr.py             codul QR al paginii de dispozitiv
+  shared.py         valorile comune cu paginile (aceleași ca în shared/*.js)
+  analyze_ecou.py   pornește motorul de analiză într-un proces separat
+  ecou_replay.py    memoria desenelor: recunoaște un desen trimis din nou
+  ecou_verdict.py   verdictul Ecou: verificările și regula de decizie
+  ecou_ideal.py     desenul față de figura ideală: cât de exact e și dacă e figura cerută
+  ecou_analysis/    motorul de analiză și testele lui
   probes/
-    index.js        lista probelor și contractul lor
-    haptic.js
-    ecou.js
+    __init__.py     lista probelor și contractul lor
+    haptic.py
+    ecou.py
 web/
   index.html        pagina principală: probe, dispozitiv, verdict
   haptic/  ecou/    paginile probelor
@@ -77,14 +116,16 @@ web/
   js/probe.js       partea comună a paginilor de probă
   js/ui.js          ajutoare de interfață
   css/base.css      stilul comun
-shared/             cod folosit și de server, și de pagini (servit la /shared/)
-  haptic.js         timpii și tiparul vibrațiilor (server, telefon, trackpad)
+  vendor/           clientul socket.io al paginilor
+shared/             cod al paginilor și al helperului (servit la /shared/); serverul are aceleași valori în server/shared.py
+  haptic.js         timpii și tiparul vibrațiilor (telefon, trackpad)
   local-helper.js   portul pe care pagina găsește helperul de trackpad de pe același Mac
-  device-channel.js protocolul criptat al dispozitivului (pagina de telefon, teste)
+  device-channel.js protocolul criptat al dispozitivului (pagina de telefon, helper)
 helpers/trackpad/   helperul care vibrează trackpadul MacBook-ului (trackpad.js, player.swift)
   app/              același helper ca aplicație de Mac, din bara de meniu: `npm run app`
-demo-site/          site-ul de test: server.js și public/
-test/               testele serviciului și ale site-ului de test
+demo-site/          site-ul de test: server.py și public/
+test/               testele serviciului, ale helperului și ale site-ului de test (pytest)
+requirements.txt    pachetele Python
 data/               ce salvează probele; nu intră în git
 ```
 
@@ -92,23 +133,23 @@ data/               ce salvează probele; nu intră în git
 
 O probă are două jumătăți cu același `id`.
 
-**Pe server**, un fișier în `server/probes/`, trecut în `server/probes/index.js`. Contractul complet e descris acolo. Pe scurt:
+**Pe server**, un fișier în `server/probes/`, trecut în `server/probes/__init__.py`. Contractul complet e descris acolo. Pe scurt:
 
-```js
-export default {
-  id: 'ecou', title: 'Ecou', description: '…',
-  needsDevice: false, maxAttempts: 5, ttlMs: 180_000,
+```python
+class EcouProbe:
+    id, title, description = 'ecou', 'Ecou', '…'
+    needs_device, max_attempts, ttl_ms = False, 5, 180_000
 
-  start(ctx) {
-    ctx.secret.answer = …;        // rămâne pe server
-    return { … };                 // ce are voie să vadă pagina
-  },
+    def start(self, ctx):
+        ctx.secret['answer'] = …       # rămâne pe server
+        return {…}                     # ce are voie să vadă pagina
 
-  submit(ctx, payload) {
-    return { result: { verdict: 'human', score: 0.9, details: { … } } };
-    // sau { next: { … } } dacă mai urmează un pas
-  },
-};
+    def submit(self, ctx, payload):    # poate fi și async
+        return {'result': {'verdict': 'human', 'score': 0.9, 'details': {…}}}
+        # sau {'next': {…}} dacă mai urmează un pas
+
+
+probe = EcouProbe()
 ```
 
 **În pagină**, un folder `web/<id>/` cu `index.html` și un script:
@@ -129,7 +170,7 @@ Regulile pe care le ține serverul comun, indiferent de probă:
 - După termenul-limită răspunsul nu mai e primit.
 - Un răspuns final închide proba și șterge secretul; al doilea răspuns e refuzat.
 - Ce pune proba în `ctx.secret` nu ajunge în niciun răspuns către pagină.
-- Verdictul sesiunii se calculează în `shared/verdict.js`. Regula de pornire: un „bot” decide, altfel ajunge un „human”.
+- Verdictul sesiunii se calculează în `server/shared.py` (`combine_verdicts`). Regula de pornire: un „bot” decide, altfel ajunge un „human”.
 
 ## Dispozitivul
 
@@ -141,7 +182,7 @@ Proba haptică trimite codul unui al doilea dispozitiv, pe un canal pe care pagi
 
 O sesiune nouă din același browser păstrează dispozitivul. „Leagă alt dispozitiv” din pagină îl eliberează.
 
-Pagina `web/device/` e un dispozitiv gata făcut pentru telefon. Helperul de trackpad (`helpers/trackpad/`) vorbește același protocol, cu `socket.io-client`. Partea de dispozitiv a protocolului e în `shared/device-channel.js`:
+Pagina `web/device/` e un dispozitiv gata făcut pentru telefon. Helperul de trackpad (`helpers/trackpad/`) vorbește același protocol, cu `socket.io-client`. Partea de dispozitiv a protocolului e în `shared/device-channel.js` (aceeași, în Python, pentru teste: `test/device_channel.py`):
 
 ```js
 import { io } from 'socket.io-client';
@@ -186,7 +227,7 @@ Un dispozitiv conectat devine „pregătit” când trimite `device:ready`. Prob
 - Fiecare cifră are aceeași fereastră de timp (aproape 13 s), oricare ar fi ea, ca durata să nu trădeze codul.
 - Pe parcurs pagina nu află nimic: nici cifra, nici dacă a nimerit-o. Verdictul vine după ultima cifră: toate corecte înseamnă „Pare om”, altfel „Neclar”, cu numărul de cifre corecte.
 - O cifră corectă care sosește înainte să se termine vibrația ei nu putea fi simțită. Verdictul e atunci „Pare automat”: așa e prins un program care citește canalul dispozitivului și răspunde pe loc.
-- Timpii stau într-un singur loc, `shared/haptic.js`, folosit de server, de telefon și de helper.
+- Timpii stau în `shared/haptic.js` (telefon, helper) și în `server/shared.py` (server); `test/test_shared.py` verifică să fie aceiași.
 
 ### Pe telefon (Android, Chrome)
 
@@ -309,7 +350,7 @@ Proba haptică ține doar dacă cifrele ajung la un om care le simte și la nime
 - **Ghicitul.** Patru cifre între 1 și 5 înseamnă o șansă din 625. Fiecare sesiune are trei încercări, iar după cinci probe la rând fără un „Pare om” dispozitivul intră în pauze tot mai lungi, oricâte sesiuni noi ar porni programul.
 - **Scoaterea unui dispozitiv.** Șterge intrarea lui din `data/devices.json`. La următoarea conectare e refuzat, fără repornire.
 
-Atacurile acestea sunt jucate în `test/security.test.js`, `test/trackpad.test.js` și `test/helper-app.test.js`.
+Atacurile acestea sunt jucate în `test/test_security.py`, `test/test_trackpad.py` și `test/test_helper_app.py`.
 
 ## Limite cunoscute
 

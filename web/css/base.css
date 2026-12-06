@@ -361,6 +361,10 @@ code,
 .ecou-board {
   touch-action: none;
   user-select: none;
+  /* pe iPhone: fara selectie, fara meniul de apasare lunga, fara umbra de atingere */
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .ecou-result {
@@ -376,6 +380,31 @@ code,
   border-radius: 10px;
 }
 
+/* Radiografia Ecou: lista verificarilor. */
+.ecou-checks {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ecou-checks li {
+  display: grid;
+  grid-template-columns: 5.2em 1fr auto;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.ecou-marks {
+  font-family: var(--mono);
+  color: var(--muted);
+}
+
+.ecou-checks [data-state='human'] .ecou-marks { color: var(--human); }
+.ecou-checks [data-state='bot'] .ecou-marks,
+.ecou-checks [data-state='wrong'] .ecou-marks { color: var(--bot); }
+
 .ecou-key {
   display: inline-flex;
   align-items: center;
@@ -390,6 +419,11 @@ code,
 
 .ecou-key + .ecou-key::before {
   border-top-style: dashed;
+}
+
+/* Tragerea in jos nu reincarca pagina in mijlocul desenului. */
+html:has(.ecou-page) {
+  overscroll-behavior: none;
 }
 
 .ecou-page {
@@ -426,8 +460,16 @@ code,
 }
 .ecou-widget .start-dot { box-shadow: 0 0 0 7px #3731ee10; }
 
+/* Semnul ca inregistrarea merge: nu urmareste pointerul, deci nu ajuta la desenat. */
 .ecou-board.drawing {
   cursor: none;
+  box-shadow: inset 0 0 0 3px var(--gold);
+}
+
+/* Cursorul ramane ascuns si cand desenul iese din panza. */
+.ecou-drawing,
+.ecou-drawing * {
+  cursor: none !important;
 }
 
 .ecou-board.drawing .start-dot {
