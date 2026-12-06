@@ -61,7 +61,8 @@ def _json(data, status: int) -> web.Response:
 
 
 def _not_found() -> web.Response:
-    return web.Response(status=404, text='Pagina nu există.', content_type='text/plain', charset='utf-8')
+    return web.Response(status=404, text='Pagina nu există.', content_type='text/plain', charset='utf-8',
+                        headers={'Cache-Control': 'no-cache'})
 
 
 def _file_response(file: Path) -> web.FileResponse:
@@ -69,7 +70,23 @@ def _file_response(file: Path) -> web.FileResponse:
     kind = TEXT_TYPES.get(file.suffix.lower())
     if kind:
         response.headers['Content-Type'] = f'{kind}; charset=utf-8'
+    # Browserul pastreaza fisierul, dar intreaba de fiecare data daca s-a schimbat. Fara antet
+    # ghiceste singur cat sa-l pastreze si, dupa o schimbare, amesteca pagina noua cu scripturi
+    # si stiluri vechi: arata stricat si butoanele nu mai fac nimic.
+    response.headers['Cache-Control'] = 'no-cache'
     return response
+
+
+def _cache_is_suspect(request: web.Request, file: Path) -> bool:
+    """Copia paginii din browser e mai veche decat fisierul, sau omul a cerut reincarcare completa."""
+    since = request.if_modified_since
+    if since is None and 'If-None-Match' not in request.headers:
+        # reincarcarea completa (Cmd+Shift+R) ocoleste copiile si trimite no-cache
+        return 'no-cache' in request.headers.get('Cache-Control', '').lower()
+    try:
+        return since is not None and int(file.stat().st_mtime) > since.timestamp()
+    except (OSError, ValueError, OverflowError):
+        return False
 
 
 def static_files(root: Path):
@@ -93,13 +110,19 @@ def static_files(root: Path):
         if target.is_dir():
             if not folder:
                 query = f'?{request.query_string}' if request.query_string else ''
-                return web.Response(status=301, headers={'Location': f'{request.path}/{query}'})
+                return web.Response(status=301, headers={'Location': f'{request.path}/{query}', 'Cache-Control': 'no-cache'})
             target = target / 'index.html'
         elif folder:
             return _not_found()
         if not target.is_file():
             return _not_found()
-        return _file_response(target)
+        response = _file_response(target)
+        if target.suffix.lower() == '.html' and _cache_is_suspect(request, target):
+            # Un browser cu o pagina veche poate tine si scripturi sau stiluri vechi, primite candva
+            # fara Cache-Control: pe acelea nu le reverifica singur. Le arunca pe toate, pentru tot
+            # site-ul, si le cere din nou.
+            response.headers['Clear-Site-Data'] = '"cache"'
+        return response
 
     return handler
 

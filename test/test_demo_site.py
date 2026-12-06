@@ -138,6 +138,8 @@ async def test_pagina_si_cererile_stricate(boot_site):
     assert page.headers['Content-Type'].startswith('text/html')
     assert 'site.js' in page.text
     assert (await site.get('/site.js')).headers['Content-Type'].startswith('text/javascript')
+    for route in ('/', '/site.js', '/site.css'):
+        assert (await site.get(route)).headers['Cache-Control'] == 'no-cache', route
     assert (await site.get('/nu-exista.html')).status == 404
     assert (await site.get('/../server.py')).status == 404
     assert (await site.get('/api/messages')).body == {'messages': []}

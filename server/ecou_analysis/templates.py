@@ -18,9 +18,10 @@ def ideal_shape(shape, n=128):
         y = -(13*np.cos(t) - 5*np.cos(2*t) - 2*np.cos(3*t) - np.cos(4*t))
         xy = np.column_stack((x, y))
     elif shape == "star":
-        angles = -np.pi / 2 + np.arange(10) * np.pi / 5
-        radius = np.where(np.arange(10) % 2 == 0, 1.0, 0.45)
-        vertices = np.column_stack((radius*np.cos(angles), radius*np.sin(angles)))
+        # Pentagram: the five points joined by crossing lines, as people draw it
+        # in one stroke.
+        angles = -np.pi / 2 + np.arange(5) * 4 * np.pi / 5
+        vertices = np.column_stack((np.cos(angles), np.sin(angles)))
         xy = np.vstack((vertices, vertices[0]))
     else:
         raise ValueError(f"Unsupported template: {shape}")
