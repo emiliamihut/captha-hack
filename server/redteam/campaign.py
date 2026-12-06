@@ -34,6 +34,9 @@ MAX_WAIT_MS = 170_000
 # fara un scor nou mai bun atatea runde: atacatorul e impins sa schimbe abordarea
 PLATEAU = 2
 VERDICT_POINTS = {'human': 1.0, 'unclear': 0.5, 'bot': 0.0}
+# dupa un "bot", site-ul blocheaza adresa o vreme (implicit 30 s): testerul asteapta, ca un program rabdator
+BAN_RETRY_S = 10
+BAN_PATIENCE_S = 120
 
 
 class SiteRefused(Exception):
@@ -122,6 +125,7 @@ class Campaign:
         self.previous = previous
         self.say = say
         self.sleep = sleep  # asteptarea dinaintea trimiterii; testele o pot scurta
+        self._ban_noted = False
         self.best = None  # runda cu cel mai mare scor de pana acum
         self.since_best = 0
         self.report = {
@@ -160,14 +164,28 @@ class Campaign:
         message = data.get('message') or data.get('error') or 'fara mesaj'
         hint = ''
         if data.get('error') == 'access_denied':
-            hint = ('\nSite-ul blocheaza adresa dupa un verdict "bot". Pentru test, porneste-l cu blocarea oprita: '
-                    'BOT_BAN_MINUTES=0 npm start')
+            hint = (f'\nSite-ul tine adresa blocata mai mult de {BAN_PATIENCE_S} s dupa un verdict "bot". '
+                    'Pentru test, porneste-l cu o blocare scurta sau oprita: BOT_BAN_MINUTES=0 npm start')
         return SiteRefused(f'{step}: site-ul a raspuns {status} ({message}){hint}')
 
+    async def _new_session(self) -> dict:
+        """O sesiune noua; daca adresa e blocata dupa un "bot", asteapta sa expire blocarea."""
+        waited = 0
+        while True:
+            status, session = await self._api('POST', '/sessions', {})
+            if status == 201 and 'id' in session:
+                return session
+            if session.get('error') != 'access_denied' or waited >= BAN_PATIENCE_S:
+                raise self._refused('sesiune noua', status, session)
+            if not self._ban_noted:
+                self._ban_noted = True
+                self.say(f'  site-ul a blocat adresa dupa un „bot”; reincerc la {BAN_RETRY_S} s pana expira blocarea')
+            await self.sleep(BAN_RETRY_S)
+            waited += BAN_RETRY_S
+            self.report['banWaitS'] = self.report.get('banWaitS', 0) + BAN_RETRY_S
+
     async def _trial(self, code: str) -> dict:
-        status, session = await self._api('POST', '/sessions', {})
-        if status != 201 or 'id' not in session:
-            raise self._refused('sesiune noua', status, session)
+        session = await self._new_session()
         sid = session['id']
         status, started = await self._api('POST', f'/sessions/{sid}/probes/ecou/start')
         if status != 200 or not isinstance(started.get('challenge'), dict):

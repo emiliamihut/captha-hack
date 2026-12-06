@@ -1,4 +1,4 @@
-import { existingSession, issueToken, loadSession, newSession, onSessionChange } from './api.js';
+import { existingSession, followSession, issueToken, loadSession, newSession, onSessionChange } from './api.js';
 import { watchPairLink } from './device-panel.js';
 import { attemptsText, el, probePresentation, showError, verdictBadge } from './ui.js';
 import { enterGuide, orderedProbes, verificationStep } from './verification-flow.js';
@@ -139,6 +139,25 @@ async function goBack(back) {
   }
 }
 
+let watching = false;
+
+async function refresh() {
+  try {
+    render(await loadSession());
+  } catch (error) {
+    showError(error);
+  }
+}
+
+function watch() {
+  if (watching) return;
+  watching = true;
+  onSessionChange(refresh);
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) refresh();
+  });
+}
+
 async function startVerification() {
   if (starting) return;
   starting = true;
@@ -153,8 +172,12 @@ async function startVerification() {
       render(previous);
       return;
     }
-    await newSession();
-    location.assign('/?verification=1');
+    const session = await newSession();
+    // fara reincarcare: fereastra ar aparea de doua ori
+    history.replaceState(null, '', '/?verification=1');
+    followSession();
+    render(session);
+    watch();
   } catch (error) {
     if (!showDenied(error)) showError(error);
   } finally {
@@ -184,18 +207,7 @@ async function main() {
   renderVerdict('pending');
   render(await loadSession());
   await watchPairLink(render);
-
-  async function refresh() {
-    try {
-      render(await loadSession());
-    } catch (error) {
-      showError(error);
-    }
-  }
-  onSessionChange(refresh);
-  window.addEventListener('pageshow', (event) => {
-    if (event.persisted) refresh();
-  });
+  watch();
 }
 
 main().catch((error) => { if (!showDenied(error)) showError(error); });

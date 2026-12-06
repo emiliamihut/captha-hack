@@ -73,12 +73,12 @@ async def test_testerul_asteapta_cat_dureaza_desenele(site):
 
 
 async def test_site_oprit_sau_care_blocheaza(boot):
-    """un site care nu raspunde sau care blocheaza testerul opreste campania cu un mesaj clar"""
+    """un site care nu raspunde, sau care blocheaza testerul mult timp, opreste campania cu un mesaj clar"""
     with pytest.raises(SiteRefused, match='nu raspunde'):
         await Campaign(ScriptedAttacker([NAIVE_GENERATOR]), target='http://127.0.0.1:9', iterations=1, trials=1,
                        say=lambda *_: None).run()
     clock = Clock(int(time.time() * 1000))
-    service = await boot(now=clock, production=False)  # cu blocarea de dupa "bot" pornita
+    service = await boot(now=clock, production=False, bot_ban_ms=10 * 60_000)
 
     async def sleep(seconds):
         clock.time += int(seconds * 1000)
@@ -87,7 +87,25 @@ async def test_site_oprit_sau_care_blocheaza(boot):
                         say=lambda *_: None)
     with pytest.raises(SiteRefused, match='BOT_BAN_MINUTES=0'):
         await campaign.run()
-    assert len(campaign.report['iterations']) == 1  # prima sesiune a luat "bot", a doua a fost refuzata
+    assert len(campaign.report['iterations']) == 1  # prima sesiune a luat "bot", apoi adresa a ramas blocata
+
+
+async def test_asteapta_blocarea_scurta(boot):
+    """cu blocarea implicita de 30 s dupa un "bot", testerul asteapta sa expire si continua"""
+    clock = Clock(int(time.time() * 1000))
+    service = await boot(now=clock, production=False)
+    assert service.config.bot_ban_ms == 30_000
+
+    async def sleep(seconds):
+        clock.time += int(seconds * 1000)
+
+    said = []
+    report = await Campaign(ScriptedAttacker([NAIVE_GENERATOR]), target=service.url, iterations=3, trials=1, sleep=sleep,
+                            say=said.append).run()
+    assert len(report['iterations']) == 3
+    assert all(entry['trials'][0]['verdict'] in VERDICTS for entry in report['iterations'])
+    assert 0 < report['banWaitS'] <= 2 * 30 + 20
+    assert sum('blocat adresa' in line for line in said) == 1
 
 
 async def test_generator_stricat_e_corectat(site):
