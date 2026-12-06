@@ -202,7 +202,7 @@ class EcouProbe:
     title = 'Ecou'
     description = 'Draw two shapes, each twice. Try to repeat each shape from memory.'
     needs_device = False
-    max_attempts = 5
+    max_attempts = 3
     ttl_ms = 3 * 60_000
 
     def start(self, ctx) -> dict:

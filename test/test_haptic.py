@@ -38,6 +38,7 @@ def next_step(step: int, started) -> dict:
         'challenge': {'length': CODE_LENGTH, 'maxDigit': MAX_DIGIT, 'step': step, 'windowMs': WINDOW_MS},
         'deadline': started.body['deadline'],
         'attemptsLeft': started.body['attemptsLeft'],
+        'inconclusiveAttemptsLeft': started.body['inconclusiveAttemptsLeft'],
     }
 
 
@@ -223,19 +224,29 @@ async def test_raspuns_gresit_ca_forma(boot):
     assert (await s.device.messages.next())['payload']['step'] == 2
 
 
-async def test_trei_porniri(boot):
-    """haptic: trei porniri, apoi nu mai sunt încercări"""
+async def test_trei_rezultate_neconcludente(boot):
+    """haptic: trei verdicte neconcludente, separat de o proba abandonata"""
     s = await Setup.make(boot)
-    for attempt in range(1, 4):
+    abandoned = await s.start()
+    assert abandoned.body['attemptsLeft'] == 2
+    await s.device.messages.next()
+    s.clock.time += WINDOW_MS + 1
+
+    for remaining in (2, 1, 0):
         started = await s.start()
-        assert started.body['attemptsLeft'] == 3 - attempt
+        assert started.status == 200
+        assert started.body['attemptsLeft'] == 1
+        assert started.body['inconclusiveAttemptsLeft'] == remaining + 1
         await s.device.messages.next()
         s.clock.time += WINDOW_MS + 1
-        assert (await s.submit({'digit': 1})).body['result']['details']['reason'] == 'timeout'
+        reply = await s.submit({'digit': 1})
+        assert reply.body['result']['details']['reason'] == 'timeout'
+        assert reply.body['attemptsLeft'] == 2
+        assert reply.body['inconclusiveAttemptsLeft'] == remaining
         assert (await s.device.messages.next())['type'] == 'end'
     refused = await s.start()
     assert refused.status == 429
-    assert refused.body['error'] == 'no_attempts_left'
+    assert refused.body['error'] == 'no_inconclusive_attempts_left'
     assert s.device.messages.count() == 0
 
 

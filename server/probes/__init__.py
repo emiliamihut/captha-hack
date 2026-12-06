@@ -7,7 +7,7 @@ dispozitiv si verdictul sesiunii; proba spune doar ce cere si cum judeca raspuns
   title         titlul afisat
   description   o propozitie pentru cardul din pagina principala
   needs_device  True daca proba nu poate porni fara un dispozitiv legat
-  max_attempts  cate porniri are voie o sesiune
+  max_attempts  cate porniri poate folosi o sesiune, separat de rezultatele neconcludente
   ttl_ms        cat timp are omul de la pornire pana la ultimul raspuns
 
   start(ctx)            -> ce are voie sa vada pagina (un dict simplu)

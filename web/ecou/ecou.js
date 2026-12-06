@@ -1,10 +1,10 @@
 import { openProbe } from '/js/probe.js';
-import { el, verdictBadge } from '/js/ui.js';
+import { el } from '/js/ui.js';
 import { askMotion, startCapture } from './capture.js';
 
 const probe = await openProbe('ecou');
 const heading = document.querySelector('.exercise-heading');
-const outcome = document.querySelector('#outcome');
+const outcome = probe.feedback;
 
 // La strans date: /ecou/?kind=human&participant=p07&device=trackpad
 // Serverul tine cont de kind si participant doar pornit cu ECOU_COLLECT=1.
@@ -164,11 +164,8 @@ async function submit(payload) {
   outcome.replaceChildren(el('p', { class: 'muted', text: 'Verifying…' }));
   outcome.hidden = false;
   try {
-    const { result, attemptsLeft } = await probe.submit(payload);
-    outcome.replaceChildren(el('div', { class: 'row spread' },
-      verdictBadge(result.verdict, 'large', result.message),
-      attemptsLeft > 0 ? startButton('Try again') : null,
-    ));
+    const { result } = await probe.submit(payload);
+    probe.showResult(result);
   } catch (error) {
     // serverul n-a raspuns sau s-a incurcat: proba e inca deschisa, desenele se pot retrimite
     if (error.code === 'offline' || error.status >= 500) {
@@ -177,9 +174,10 @@ async function submit(payload) {
       return;
     }
     probe.showError(error.code === 'expired' ? 'Verification expired.' : 'Could not complete verification.');
-    outcome.replaceChildren(startButton('Try again'));
+    if (probe.canStart()) outcome.replaceChildren(startButton('Try again'));
+    else probe.showUnavailable();
   }
 }
 
-if (probe.attemptsLeft > 0) probe.stage.replaceChildren(startButton('Start verification'));
-else probe.stage.replaceChildren(el('p', { text: 'No attempts remaining.' }));
+if (probe.canStart()) probe.stage.replaceChildren(startButton('Start verification'));
+else probe.showUnavailable();

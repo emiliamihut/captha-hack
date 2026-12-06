@@ -30,7 +30,7 @@ function startLease(id) {
 }
 function leave() {
   navigationEpoch++;
-  startScreen('Reia proba');
+  if (step || starting) startScreen('Reia proba');
 }
 window.addEventListener('pagehide', leave);
 document.addEventListener('visibilitychange', () => { if (document.hidden && (step || starting)) leave(); });
@@ -43,6 +43,10 @@ function clear() {
 }
 function startScreen(label = 'Pornește verificarea') {
   clear();
+  if (!probe.canStart()) {
+    probe.showUnavailable();
+    return;
+  }
   const start = el('button', { type: 'button', class: 'btn primary', text: label, onclick: begin });
   probe.stage.replaceChildren(
     el('p', { class: 'prompt', text: 'Numără scăderile de luminozitate ale ecranului.' }),
@@ -139,9 +143,9 @@ async function answer(digit) {
     if (step !== current || !reply) return;
     if (step !== current) return;
     if (!reply.done) return showStep(reply.challenge);
-    startScreen('Reia proba');
-    probe.showResult(reply.result, reply.attemptsLeft);
-    if (reply.result.verdict === 'human' || reply.attemptsLeft === 0) probe.stage.replaceChildren(el('p', { text: 'Secvența s-a încheiat.' }));
+    clear();
+    panel.hidden = true;
+    probe.showResult(reply.result);
   } catch (error) {
     probe.showError(error);
     if (step !== current) return;

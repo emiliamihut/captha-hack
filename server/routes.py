@@ -167,9 +167,10 @@ def create_routes(config, probes, sessions, devices, runner, tokens) -> list:
     async def refresh_ecou(request: web.Request) -> web.Response:
         session = session_of(request)
         if is_local_demo(request):
-            state = session.probes.pop('ecou', None)
+            state = session.probes.get('ecou')
             if state is not None:
                 state.run = None  # o analiza deja pornita nu mai poate actualiza runda noua
+                state.result = None
         return reply(runner.describe(session))
 
     async def pair_device(request: web.Request) -> web.Response:

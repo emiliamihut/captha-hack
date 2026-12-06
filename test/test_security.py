@@ -267,7 +267,9 @@ async def test_ghicitul_e_franat_pe_dispozitiv(boot):
     assert blocked.status == 429
     assert blocked.body['error'] == 'device_cooldown'
     # pauza nu costa o incercare, iar o sesiune noua nu o sterge
-    assert haptic_of((await app.api('GET', f'/sessions/{sid}')).body)['attemptsLeft'] == 1
+    limits = haptic_of((await app.api('GET', f'/sessions/{sid}')).body)
+    assert limits['attemptsLeft'] == 3
+    assert limits['inconclusiveAttemptsLeft'] == 1
     following = await app.session({'previous': sid})
     assert (await start(following['id'])).body['error'] == 'device_cooldown'
 

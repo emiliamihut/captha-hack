@@ -41,16 +41,18 @@ function remember(session) {
 // ── Sesiune ──────────────────────────────────────────────────────────────────
 
 /** Sesiunea acestui tab. Dacă lipsește sau a expirat, serverul face una nouă. */
-export async function loadSession({ resetEcou = false } = {}) {
-  if (sessionId()) {
-    try {
-      if (resetEcou) return await call('POST', sessionRoute('/probes/ecou/refresh'));
-      return await call('GET', sessionRoute());
-    } catch (error) {
-      if (error.status !== 404) throw error;
-    }
+export async function loadSession() {
+  return (await existingSession()) ?? newSession();
+}
+
+export async function existingSession() {
+  if (!sessionId()) return null;
+  try {
+    return await call('GET', sessionRoute());
+  } catch (error) {
+    if (error.status !== 404) throw error;
+    return null;
   }
-  return newSession();
 }
 
 /** Sesiune nouă. Dispozitivul legat de cea veche trece la cea nouă. */
@@ -73,10 +75,10 @@ export const getInfo = () => call('GET', '/info');
 
 // ── Probe ────────────────────────────────────────────────────────────────────
 
-/** → { challenge, deadline, attemptsLeft } */
+/** → { challenge, deadline, attemptsLeft, inconclusiveAttemptsLeft } */
 export const startProbe = (probe) => call('POST', sessionRoute(`/probes/${probe}/start`));
 
-/** → { done: false, challenge, … } sau { done: true, result, attemptsLeft } */
+/** → { done: false, challenge, … } sau { done: true, result, attemptsLeft, inconclusiveAttemptsLeft } */
 export const submitProbe = (probe, payload) => call('POST', sessionRoute(`/probes/${probe}/submit`), payload);
 
 // ── Timp real ────────────────────────────────────────────────────────────────

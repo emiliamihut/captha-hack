@@ -12,13 +12,21 @@ from .store import iso_now
 
 
 ECOU_MESSAGES = {'human': 'Likely human', 'bot': 'Likely automated', 'unclear': 'Inconclusive'}
+MAX_INCONCLUSIVE_ATTEMPTS = 3
 
 
 class ProbeState:
     def __init__(self):
         self.attempts = 0
+        self.inconclusive = 0
         self.run = None
         self.result = None
+
+    def remaining(self, max_attempts: int) -> dict:
+        return {
+            'attemptsLeft': max_attempts - (self.attempts - self.inconclusive),
+            'inconclusiveAttemptsLeft': MAX_INCONCLUSIVE_ATTEMPTS - self.inconclusive,
+        }
 
 
 class Run:
@@ -86,8 +94,11 @@ class Runner:
 
     async def start(self, session, probe) -> dict:
         state = self._state_of(session, probe)
-        if state.attempts >= probe.max_attempts:
+        remaining = state.remaining(probe.max_attempts)
+        if remaining['attemptsLeft'] <= 0:
             raise HttpError(429, 'no_attempts_left', 'Nu mai ai încercări la proba asta.')
+        if remaining['inconclusiveAttemptsLeft'] <= 0:
+            raise HttpError(429, 'no_inconclusive_attempts_left', 'Ai atins limita de rezultate neconcludente la proba asta.')
         needs_device = bool(getattr(probe, 'needs_device', False))
         if needs_device:
             device = self._devices.describe(session)
@@ -113,8 +124,7 @@ class Runner:
                 wait = f'{math.ceil(wait_ms / 60_000)} min' if wait_ms >= 90_000 else f'{math.ceil(wait_ms / 1000)} s'
                 raise HttpError(429, 'device_cooldown', f'Prea multe probe nereușite pe dispozitivul acesta. Mai încearcă peste {wait}.')
 
-        # O pornire costa o incercare, chiar daca proba e abandonata: altfel ar putea fi
-        # repornita pana iese ceva convenabil.
+        # o pornire costa o incercare, recuperata doar la un verdict neconcludent
         state.attempts += 1
         run = Run(self._config.now() + probe.ttl_ms)
         state.run = run
@@ -130,7 +140,7 @@ class Runner:
         return {
             'challenge': {} if challenge is None else challenge,
             'deadline': run.deadline,
-            'attemptsLeft': probe.max_attempts - state.attempts,
+            **state.remaining(probe.max_attempts),
         }
 
     async def submit(self, session, probe, payload) -> dict:
@@ -153,9 +163,13 @@ class Runner:
         if state.run is not run:
             raise HttpError(409, 'no_active_run', 'Proba a fost repornită între timp.')
 
-        attempts_left = probe.max_attempts - state.attempts
         if isinstance(outcome, dict) and 'next' in outcome:
-            return {'done': False, 'challenge': outcome['next'], 'deadline': run.deadline, 'attemptsLeft': attempts_left}
+            return {
+                'done': False,
+                'challenge': outcome['next'],
+                'deadline': run.deadline,
+                **state.remaining(probe.max_attempts),
+            }
 
         result = self._check_result(probe, outcome.get('result') if isinstance(outcome, dict) else None)
         finished_at = now()
@@ -163,6 +177,8 @@ class Runner:
             result['at'] = finished_at
         state.run = None  # secretul dispare odata cu proba: un raspuns, o singura data
         state.result = result
+        if result['verdict'] == 'unclear':
+            state.inconclusive += 1
         if getattr(probe, 'needs_device', False) and result['verdict'] == 'human':
             self._devices.run_passed(session)
         try:
@@ -176,7 +192,7 @@ class Runner:
         except Exception as error:
             self._config.log(error)
         self._devices.notify_page(session.id)
-        return {'done': True, 'result': result, 'attemptsLeft': attempts_left}
+        return {'done': True, 'result': result, **state.remaining(probe.max_attempts)}
 
     def describe(self, session) -> dict:
         """Sesiunea asa cum o vede pagina. Secretele probelor nu apar aici."""
@@ -191,7 +207,7 @@ class Runner:
                 'description': probe.description,
                 'needsDevice': bool(getattr(probe, 'needs_device', False)),
                 'status': 'active' if active else 'done' if state.result else 'idle',
-                'attemptsLeft': probe.max_attempts - state.attempts,
+                **state.remaining(probe.max_attempts),
                 'result': state.result,
             })
         return {

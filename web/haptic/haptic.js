@@ -16,21 +16,23 @@ let step = null; // pasul curent: { keys, busy, timer }
 // sau telefonul Android pe care e deschisa pagina.
 // Panoul arata ce e legat si sta ascuns cat timp se raspunde la cifre.
 const panel = document.querySelector('#device-panel');
-const showDevice = devicePanel(panel, { address: await deviceAddress(), onSession: (session) => showDevice(session), need: 'haptics' });
 
 function syncPanel() {
-  panel.hidden = step !== null;
+  panel.hidden = step !== null || !probe.canStart();
 }
 
-showDevice(await loadSession());
-await watchPairLink(showDevice); // linkul helperului de trackpad: /haptic/#code=…
-onSessionChange(async () => {
-  try {
-    showDevice(await loadSession());
-  } catch (error) {
-    probe.showError(error);
-  }
-});
+if (probe.canStart()) {
+  const showDevice = devicePanel(panel, { address: await deviceAddress(), onSession: (session) => showDevice(session), need: 'haptics' });
+  showDevice(await loadSession());
+  await watchPairLink(showDevice); // linkul helperului de trackpad: /haptic/#code=…
+  onSessionChange(async () => {
+    try {
+      showDevice(await loadSession());
+    } catch (error) {
+      probe.showError(error);
+    }
+  });
+}
 
 // unde se simt vibratiile
 let hold = 'Ține un deget pe trackpad.';
@@ -41,6 +43,10 @@ function showStart(label = 'Pornește proba') {
   clearTimeout(step?.timer);
   step = null;
   syncPanel();
+  if (!probe.canStart()) {
+    probe.showUnavailable();
+    return;
+  }
   probe.stage.replaceChildren(
     el('p', {
       text: `${hold} Pentru fiecare cifră simți între 1 și 5 vibrații scurte, apoi apeși aici cifra simțită${ON_PHONE ? '' : ' (merg și tastele 1–5)'}.`,
@@ -90,6 +96,10 @@ function showStep({ step: number, length, maxDigit, windowMs }) {
 function timeUp() {
   step = null;
   syncPanel();
+  if (!probe.canStart()) {
+    probe.showUnavailable();
+    return;
+  }
   probe.stage.replaceChildren(
     el('p', { text: 'Timpul pentru cifra asta a expirat.' }),
     el('button', { class: 'btn primary', type: 'button', text: 'Încearcă din nou', onclick: begin }),
@@ -107,11 +117,10 @@ async function answer(digit) {
       showStep(reply.challenge);
       return;
     }
-    showStart('Încearcă din nou');
-    probe.showResult(reply.result, reply.attemptsLeft);
-    if (reply.result.verdict === 'human' || reply.attemptsLeft === 0) {
-      probe.stage.replaceChildren(el('p', { class: 'muted', text: 'Proba s-a încheiat.' }));
-    }
+    clearTimeout(current.timer);
+    step = null;
+    panel.hidden = true;
+    probe.showResult(reply.result);
   } catch (error) {
     probe.showError(error);
     if (step === current && (error.status === 0 || error.status === 400)) {

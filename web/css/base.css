@@ -200,7 +200,8 @@ body:has(.verification[open]) { overflow: hidden; }
 .flow-intro { color: var(--muted); margin: 12px 0 20px; }
 .dialog-privacy { display: inline-block; margin-top: 14px; font-size: .85rem; }
 .step-subtitle { margin-top: 7px; color: var(--secondary); font-weight: 680; }
-.challenge-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-block: 20px; }
+.challenge-options { margin-block: 20px; }
+.challenge-options:empty { display: none; }
 .card { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
 .probe { display: flex; flex-direction: column; gap: 10px; }
 .probe > .row:last-child { margin-top: auto; }
@@ -261,7 +262,7 @@ html:has(.ecou-page) { overscroll-behavior: none; }
 .notice.error { border-color: #e9c3c0; background: #fdf2f0; color: #812c29; }
 .notice.light-warning { border-left: 3px solid #937335; background: #fbf8ef; }
 .challenge-result p { margin-top: 4px; }
-.challenge-result > .btn { margin-top: 10px; }
+.challenge-result > .row + .row { margin-top: 10px; }
 .challenge-result[data-state="passed"] { border-color: #b9ddcd; color: var(--ink-green); }
 .keys { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; width: min(100%, 390px); }
 .brightness-page .keys { grid-template-columns: repeat(3, minmax(0, 1fr)); width: min(100%, 300px); }
@@ -353,7 +354,6 @@ html:has(.ecou-page) { overscroll-behavior: none; }
   .verification { position: fixed; inset: 0; margin: 0; width: 100%; height: 100dvh; max-width: 100%; max-height: 100dvh; border: 0; border-radius: 0; }
   .dialog-top { padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); }
   .dialog-main { flex: 1; padding: 22px max(18px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); }
-  .challenge-options { grid-template-columns: 1fr; }
   .stage > .btn.primary { width: 100%; }
 }
 

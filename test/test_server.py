@@ -78,7 +78,8 @@ async def test_ecou_pornire_trimitere_salvare(boot):
     assert rounds[0]['start'] != rounds[1]['start']
     for asked in rounds:
         assert sorted(asked) == ['prompt', 'shape', 'start']
-    assert started.body['attemptsLeft'] == 4
+    assert started.body['attemptsLeft'] == 2
+    assert started.body['inconclusiveAttemptsLeft'] == 3
     active = (await app.api('GET', f'/sessions/{sid}')).body
     ecou = next(probe for probe in active['probes'] if probe['id'] == 'ecou')
     assert ecou['status'] == 'active' and ecou['result'] is None
@@ -94,7 +95,8 @@ async def test_ecou_pornire_trimitere_salvare(boot):
     assert sent.body == {
         'done': True,
         'result': {'verdict': 'bot', 'message': 'Likely automated'},
-        'attemptsLeft': 4,
+        'attemptsLeft': 2,
+        'inconclusiveAttemptsLeft': 3,
     }
 
     saved = saved_records(app)
@@ -116,7 +118,27 @@ async def test_ecou_pornire_trimitere_salvare(boot):
     assert again.body['error'] == 'no_active_run'
 
     retry = await app.api('POST', f'/sessions/{sid}/probes/ecou/start')
-    assert retry.status == 200 and retry.body['attemptsLeft'] == 3
+    assert retry.status == 200 and retry.body['attemptsLeft'] == 1
+
+
+async def test_ecou_refresh_pastreaza_limita_de_porniri(boot):
+    app = await boot()
+    sid = (await app.session())['id']
+    probe_url = f'/sessions/{sid}/probes/ecou'
+
+    for remaining in (2, 1, 0):
+        started = await app.api('POST', f'{probe_url}/start')
+        assert started.status == 200
+        assert started.body['attemptsLeft'] == remaining
+        assert started.body['inconclusiveAttemptsLeft'] == 3
+        refreshed = await app.api('POST', f'{probe_url}/refresh')
+        ecou = next(probe for probe in refreshed.body['probes'] if probe['id'] == 'ecou')
+        assert ecou['status'] == 'idle'
+        assert ecou['attemptsLeft'] == remaining
+
+    refused = await app.api('POST', f'{probe_url}/start')
+    assert refused.status == 429
+    assert refused.body['error'] == 'no_attempts_left'
 
 
 async def test_ecou_date_gresite_ca_forma(boot):
@@ -217,18 +239,21 @@ async def test_ecou_un_om_adevarat(boot, monkeypatch, production):
     assert sent == {
         'done': True,
         'result': {'verdict': 'human', 'message': 'Likely human'},
-        'attemptsLeft': 4,
+        'attemptsLeft': 2,
+        'inconclusiveAttemptsLeft': 3,
     }
     view = (await app.api('GET', f'/sessions/{sid}')).body
     assert view['verdict'] == 'human'
     ecou = next(probe for probe in view['probes'] if probe['id'] == 'ecou')
-    assert set(ecou) == {'id', 'title', 'description', 'needsDevice', 'status', 'attemptsLeft', 'result'}
+    assert set(ecou) == {
+        'id', 'title', 'description', 'needsDevice', 'status', 'attemptsLeft', 'inconclusiveAttemptsLeft', 'result',
+    }
     assert ecou['status'] == 'done'
     assert ecou['result'] == sent['result']
 
     refreshed = (await app.api('POST', f'/sessions/{sid}/probes/ecou/refresh')).body
     refreshed_ecou = next(probe for probe in refreshed['probes'] if probe['id'] == 'ecou')
-    assert refreshed_ecou == (ecou if production else {**ecou, 'status': 'idle', 'attemptsLeft': 5, 'result': None})
+    assert refreshed_ecou == (ecou if production else {**ecou, 'status': 'idle', 'result': None})
 
     saved = saved_records(app)[0]
     judged = judge(saved)
@@ -712,7 +737,9 @@ async def test_ecou_interfata_publica(boot):
     assert 'stroke(new Path2D(outline))' in script
     assert 'replaceChildren(drawings, submitButton)' in script
     assert re.search(r'async function submit\(payload\)\s*\{\s*probe\.stage\.replaceChildren\(\);', script)
-    assert "verdictBadge(result.verdict, 'large', result.message)" in script
+    assert 'probe.showResult(result)' in script
+    assert "location.replace('/')" in shared_probe
+    assert "text: 'Continue'" in shared_probe
     for private in ('radiografie', 'result.js', 'preview', 'analysisResult', 'drawingResult', 'ecou-overlay', 'ecou-checks', 'ecou-marks'):
         assert not any(private.lower() in asset.lower() for asset in assets)
     for output in ('localStorage', 'sessionStorage', 'console.'):
